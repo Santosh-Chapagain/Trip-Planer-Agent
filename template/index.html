@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trip Planner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="../static/style.css">
+</head>
+<body>
+
+  <!-- Top area with the mountains -->
+  <header class="hero">
+    <nav class="topbar">
+      <span class="brand">Trip Planner</span>
+      <button id="new-trip" class="new-trip" type="button">New trip</button>
+    </nav>
+
+    <div class="hero-text">
+      <h1>Tell us the trip.<br>Get the whole plan.</h1>
+      <p>Flights, hotels and a day-by-day itinerary from one message.</p>
+    </div>
+
+    <svg class="flight-path" viewBox="0 0 540 220" aria-hidden="true">
+      <path class="flight-line" d="M10 200 C150 20 350 10 500 70" />
+      <circle cx="10" cy="200" r="6" />
+      <path class="plane" transform="translate(500 70) rotate(112) scale(1.7) translate(-12 -12)"
+        d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" />
+    </svg>
+
+    <svg class="mountains" viewBox="0 0 1440 220" preserveAspectRatio="none" aria-hidden="true">
+      <path class="ridge-back" d="M0 120 L120 70 L220 110 L360 30 L470 95 L600 50 L720 115 L860 20 L990 100 L1120 55 L1260 105 L1360 65 L1440 95 V205 H0Z" />
+      <path class="ridge-middle" d="M0 160 L150 115 L290 165 L430 105 L580 160 L740 120 L900 170 L1060 110 L1220 160 L1340 125 L1440 155 V205 H0Z" />
+      <path class="ridge-front" d="M0 190 L200 165 L420 195 L700 170 L980 198 L1230 168 L1440 190 V221 H0Z" />
+    </svg>
+  </header>
+
+  <main>
+
+    <!-- Trip request, shaped like a boarding pass -->
+    <div class="ticket-shadow">
+      <form id="trip-form" class="ticket">
+        <div class="ticket-main">
+          <label for="query">Where do you want to go?</label>
+          <textarea id="query" name="query" rows="3" maxlength="350" required
+            placeholder="Plan a 7 days trip from Nepal to Thailand under 2 lakhs"></textarea>
+        </div>
+        <div class="ticket-stub">
+          <p>Include your start, destination, number of days and budget.</p>
+          <button id="submit" class="plan-button" type="submit">Plan my trip</button>
+        </div>
+      </form>
+    </div>
+
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <!-- The four agents. Add class "active" while working, "done" when finished -->
+    <ol class="route" aria-label="Planning progress">
+      <li id="step-flights">
+        <strong>Flights</strong>
+        <span>Finds direct flights</span>
+      </li>
+      <li id="step-hotels">
+        <strong>Hotels</strong>
+        <span>Searches places to stay</span>
+      </li>
+      <li id="step-itinerary">
+        <strong>Itinerary</strong>
+        <span>Plans each day</span>
+      </li>
+      <li id="step-final">
+        <strong>Final plan</strong>
+        <span>Puts it all together</span>
+      </li>
+    </ol>
+
+    <!-- Result. Hidden until script.js fills it with the plan -->
+    <section id="result" class="result" hidden>
+
+      <article class="plan">
+        <div id="answer" class="answer"></div>
+      </article>
+
+      <aside class="sources">
+        <details open>
+          <summary>Flights found</summary>
+          <div id="flight-results" class="source-text"></div>
+        </details>
+
+        <details>
+          <summary>Hotels found</summary>
+          <div id="hotel-results" class="source-text"></div>
+        </details>
+      </aside>
+
+    </section>
+  </main>
+
+  <!-- marked: markdown to HTML. DOMPurify: keeps that HTML safe -->
+  <script src="https://cdn.jsdelivr.net/npm/marked@15/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+  <script src="../static/script.js"></script>
+</body>
+</html>
