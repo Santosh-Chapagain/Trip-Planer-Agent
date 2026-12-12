@@ -119,7 +119,11 @@ Hotel Results:
 {state['hotel_results']}
 
 Make the itinerary practical, budget-aware, and easy to follow.
-Write each day as a heading with bullet points below it. Do not use a table.
+Write each day as a bold title with bullet points below it. Do not use a table.
+
+Important:
+- Only mention flight numbers and times that appear in the flight results.
+- If there is no return flight in the results, write "Return flight: not found, please book separately". Do not make one up.
 """
 
     response = llm.invoke([
@@ -164,16 +168,19 @@ Format the final answer beautifully using these sections:
 6. Final Recommendations
 
 Write the Day-by-Day Itinerary as bullet points, never as a table.
-Give each day a heading, then one short, friendly sentence per bullet, in order from morning to night.
+Give each day a bold title, then one short, friendly sentence per bullet, in order from morning to night.
 Follow this style:
 
-### Day 1: Zurich
+**Day 1: Zurich**
 * Start your morning with a walk along Lake Zurich.
 * Have breakfast at your hotel.
 * Spend the afternoon exploring the Old Town.
 
 Important:
 - Be clear and practical.
+- Only mention flight numbers and times that appear in the flight results.
+- If there is no return flight in the results, write "Return flight: not found, please book separately". Do not make one up.
+- In the budget, add up every row carefully. The total must equal the sum of the rows.
 - Mention that live flight API may not provide ticket prices if pricing is unavailable.
 - Keep the response useful for real travel planning.
 """
