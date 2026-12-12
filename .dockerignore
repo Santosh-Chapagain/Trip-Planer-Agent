@@ -1,0 +1,10 @@
+# Secrets stay out of the image. docker-compose.yml passes them in at runtime.
+.env
+
+.git
+.claude
+.venv
+venv
+__pycache__
+**/__pycache__
+test.py
