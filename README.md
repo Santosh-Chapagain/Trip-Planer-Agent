@@ -1,29 +1,42 @@
 # Trip Planner Agent
 
-A multi-agent AI travel planner. Describe your trip in one message and get flights, hotels, weather, a budget check and a day-by-day itinerary. You approve the plan, or ask for changes, before the final plan is written.
+A multi-agent AI travel agent you chat with. Describe your trip and get flights, hotels, weather, a budget check and a day-by-day itinerary. Then keep chatting to change anything, and approve the plan before the final version is written.
 
 > Plan a 7 days trip from Nepal to Thailand under 2 lakhs
+>
+> Make day 3 more relaxing
+>
+> Choose cheaper hotels
 
 ## How it works
 
-A supervisor agent reads each message and runs only the agents it needs, in a LangGraph workflow:
+A supervisor agent reads each chat message and runs only the agents it needs, in a LangGraph workflow:
 
 ```mermaid
 flowchart TD
-    User([Your message]) --> Supervisor[Supervisor agent<br>with guardrail]
+    User([Chat message]) --> Supervisor[Supervisor agent<br>with guardrail]
     Supervisor -- off topic --> Blocked([Blocked])
     Supervisor -- chosen agents --> Agents[Flight, hotel, weather,<br>budget and itinerary agents]
-    Supervisor -- general question --> Final
-    Agents -- trip plan --> Approval{Human approval}
+    Supervisor -- question --> Final
+    Agents -- new itinerary --> Approval{Human approval}
     Agents -- small question --> Final[Final agent]
     Approval -- approve --> Final
-    Approval -- request changes --> Supervisor
-    Final --> Plan([Final answer])
+    Approval -. or send a new message .-> User
+    Final --> Plan([Answer])
+```
+
+While the agents work, the page shows each one as it starts and finishes, like this:
+
+```
+▾ Working on it... 12s
+  ✓ Supervisor is reading your message
+  ✓ Flight agent is checking airlines and fares
+  ● Hotel agent is searching places to stay
 ```
 
 | Agent | What it does |
 |---|---|
-| Supervisor agent | Blocks messages that are not about travel, then chooses which agents to run and finds the destination city |
+| Supervisor agent | Blocks messages that are not about travel, updates the trip request with the new message, chooses which agents to run and finds the destination city |
 | Flight agent | Finds the airports and writes a flight report: airlines, duration, fare range, peak season and booking advice |
 | Hotel agent | Searches the web for hotels |
 | Weather agent | Gets the current weather and a 5-day forecast with daily low and high temperatures |
@@ -44,19 +57,26 @@ flowchart TD
 
 The guardrail is an LLM check, not a keyword list. It allows travel topics such as trips, flights, hotels, weather, itineraries, food, places to visit, visas, packing and travel budget. Everything else gets a short message asking for a travel question.
 
-### Human approval
+### Chat
 
-For a full trip, the workflow pauses after the itinerary. The page shows the draft itinerary, budget, flight report, hotels and weather, then asks: **"Happy with this plan?"**
+The trip is saved between messages. After every message, the supervisor rewrites the full trip request, for example *"Plan a 7 days trip from Nepal to Thailand under 2 lakhs, with cheaper hotels"*. The other agents read this request, so they always see the whole trip.
 
-- **Approve plan** sends everything to the final agent, which writes the final plan.
-- **Request changes**, such as "Choose cheaper hotels", sends the change back to the supervisor. It reruns only the agents the change affects, plus the budget and itinerary agents, and keeps the other results.
+A change reruns only the agents it affects, plus the budget and itinerary agents. The other results are kept, and the itinerary agent changes only what was asked.
 
-| Change request | Agents that run again |
+| Message after a plan | Agents that run |
 |---|---|
+| "Make day 3 more relaxing" | Budget, itinerary |
 | "Choose cheaper hotels" | Hotel, budget, itinerary |
 | "Find cheaper flights" | Flight, budget, itinerary |
-| "Add more beaches" | Budget, itinerary |
-| "Go to Japan instead" | All five |
+| "Is day 2 too busy?" | None, answered from the saved plan |
+| "Go to Japan instead" | All five, with the old results cleared |
+
+### Human approval
+
+Every new itinerary pauses the workflow. The page shows the draft itinerary with the budget, flight report, hotels and weather, then asks: **"Happy with this plan?"**
+
+- **Approve plan** sends everything to the final agent, which writes the final plan.
+- **To change it instead,** the user just sends a new chat message.
 
 The paused plan is saved in PostgreSQL, so it can still be approved after the app restarts.
 
@@ -133,15 +153,13 @@ Then open http://localhost:8000.
 python test.py
 ```
 
-`test.py` runs one trip. A full trip stops at human approval, so it prints the draft itinerary, not the final plan.
+`test.py` runs one trip and prints each step as it runs. A full trip stops at human approval, so it prints the draft itinerary, not the final plan.
 
 ## API
 
-Interactive docs are at http://localhost:8000/docs.
-
 ### `POST /api/plan`
 
-Starts a new request.
+Sends a chat message.
 
 ```json
 {
@@ -150,47 +168,57 @@ Starts a new request.
 }
 ```
 
-`query` can be up to 350 characters. Leave `thread_id` empty for a new trip.
+`query` can be up to 350 characters. Leave `thread_id` empty for a new chat, and send back the one you received for follow-up messages.
 
 ### `POST /api/approve`
 
-Continues a plan that is waiting for approval.
+Approves a plan that is waiting for approval.
 
 ```json
 {
   "thread_id": "user_3f2a...",
-  "approved": false,
-  "changes": "Choose cheaper hotels"
+  "approved": true
 }
 ```
 
-Send `"approved": true` to get the final plan. To ask for changes, send `"approved": false` and describe them in `changes` (up to 200 characters).
+`"approved": false` with a `changes` text (up to 200 characters) works too. It is handled like a new chat message.
 
 ### Response
 
-Both endpoints return the same shape:
+Both endpoints stream events while the agents work, one JSON object per line (`application/x-ndjson`):
+
+```
+{"type": "step_start", "agent": "flight_agent", "label": "Flight agent is checking airlines and fares"}
+{"type": "step_done", "agent": "flight_agent"}
+...
+{"type": "answer", "thread_id": "user_3f2a...", "waiting_for_approval": true, ...}
+```
+
+The last event is the answer:
 
 ```json
 {
+  "type": "answer",
   "thread_id": "user_3f2a...",
   "waiting_for_approval": true,
   "is_blocked": false,
-  "answer": "The draft itinerary while waiting, otherwise the final answer, in markdown",
+  "answer": "The draft itinerary while waiting, otherwise the answer, in markdown",
   "flight_results": "Flight report",
   "hotel_results": "Hotels found",
   "weather_results": "Current weather and forecast, as JSON text",
   "budget_results": "Budget report",
-  "itinerary": "Day-by-day plan"
+  "itinerary": "Day-by-day plan",
+  "llm_calls": 7
 }
 ```
 
-A result is an empty string when its agent didn't run.
+Results from earlier messages in the same chat are kept. A result is an empty string when its agent hasn't run in this chat. If something fails, the last event is `{"type": "error", "message": "..."}` instead.
 
 ## Project structure
 
 ```
-├── app.py                   FastAPI routes
-├── backend.py               Agents, guardrail, human approval and LangGraph workflow
+├── app.py                   FastAPI routes, streams the agent events
+├── backend.py               Agents, guardrail, chat, human approval and LangGraph workflow
 ├── mcp_client.py            Connects to the Tavily, Aviationstack and weather MCP servers
 ├── custom_weather_mcp.py    Weather MCP server (OpenWeather)
 ├── tools/
@@ -199,7 +227,7 @@ A result is an empty string when its agent didn't run.
 ├── template/index.html      Web page
 ├── static/
 │   ├── style.css            Page styling
-│   └── script.js            Sends requests, shows results and the approval box
+│   └── script.js            Chat, live agent steps, results and the Approve button
 ├── test.py                  Runs the agents from the terminal
 ├── requirements.txt
 ├── Dockerfile
@@ -212,7 +240,8 @@ A result is an empty string when its agent didn't run.
 - **Airline routes need a paid Aviationstack plan.** On the free plan the route search returns an error, and the flight agent relies on live flights and web results instead. The free plan allows 100 requests a month, and a full trip uses about 2.
 - **Current flights only.** Live flights are today's flights, not flights on your travel dates.
 - **Weather covers one city for 5 days.** For later dates, the plan uses typical weather for the season and says it is an estimate.
-- **No follow-up questions yet.** The agents only read the newest message, so include the full trip details each time. Change requests during approval do work.
+- **One trip per chat.** Asking about a different trip in the same chat starts a new trip and clears the old one.
+- **Refreshing the page starts a new chat.** The page keeps the conversation only in memory.
 - **Free LLM plan limits.** A full trip makes about 7 LLM calls. If Groq returns a rate limit error, wait a minute and try again.
 - **Long waits before approving** may drop the database connection. The plan stays saved, but the app needs a restart.
 

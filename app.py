@@ -1,8 +1,9 @@
+import json
 import logging
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -30,45 +31,40 @@ class ApprovalRequest(BaseModel):
     changes: str = Field(default="", max_length=200)
 
 
-# What the page gets back
-class TripResponse(BaseModel):
-    thread_id: str
-    waiting_for_approval: bool
-    is_blocked: bool
-    answer: str
-    flight_results: str
-    hotel_results: str
-    weather_results: str
-    budget_results: str
-    itinerary: str
-
-
 @app.get("/")
 def home():
     return FileResponse(BASE_DIR / "template" / "index.html")
 
 
-# Plain "def" (not "async def") so a long trip plan does not block other users
-@app.post("/api/plan", response_model=TripResponse)
-def plan_trip(request: TripRequest):
+# Sends each event as one line of JSON, as soon as it is ready.
+# FastAPI runs this in a worker thread, so a long trip doesn't block other users.
+def send_events(events):
     try:
-        return run_travel_agent(request.query, request.thread_id)
+        for event in events:
+            yield json.dumps(event) + "\n"
     except Exception:
         # The full error goes to the terminal, the user sees a simple message
         logger.exception("Trip planning failed")
-        raise HTTPException(
-            status_code=500,
-            detail="We couldn't plan this trip. Please try again in a moment.",
-        )
+        message = "We couldn't finish this. Please try again in a moment."
+        yield json.dumps({"type": "error", "message": message}) + "\n"
 
 
-@app.post("/api/approve", response_model=TripResponse)
+def stream_response(events):
+    return StreamingResponse(
+        send_events(events),
+        media_type="application/x-ndjson",
+        # Stops proxies from holding the events back until the end
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/plan")
+def plan_trip(request: TripRequest):
+    return stream_response(run_travel_agent(request.query, request.thread_id))
+
+
+@app.post("/api/approve")
 def approve_trip(request: ApprovalRequest):
-    try:
-        return continue_travel_agent(request.thread_id, request.approved, request.changes)
-    except Exception:
-        logger.exception("Trip approval failed")
-        raise HTTPException(
-            status_code=500,
-            detail="We couldn't continue this trip. Please try again in a moment.",
-        )
+    return stream_response(
+        continue_travel_agent(request.thread_id, request.approved, request.changes)
+    )
