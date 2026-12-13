@@ -8,6 +8,15 @@ const result = document.getElementById("result");
 const answer = document.getElementById("answer");
 const flightResults = document.getElementById("flight-results");
 const hotelResults = document.getElementById("hotel-results");
+const budgetResults = document.getElementById("budget-results");
+const approvalForm = document.getElementById("approval");
+const changesBox = document.getElementById("changes");
+const approveButton = document.getElementById("approve");
+const changeButton = document.getElementById("change");
+const weatherTitle = document.getElementById("weather-title");
+const weatherNow = document.getElementById("weather-now");
+const weatherDays = document.getElementById("weather-days");
+const weatherNote = document.getElementById("weather-note");
 
 // The backend creates this ID. Sending it back continues the same conversation.
 let threadId = null;
@@ -19,9 +28,25 @@ function setSteps(status) {
 }
 
 
+// Marks only the steps that really ran
+function showFinishedSteps(plan) {
+  const finished = {
+    "step-flights": plan.flight_results,
+    "step-hotels": plan.hotel_results,
+    "step-weather": plan.weather_results,
+    "step-budget": plan.budget_results,
+    "step-itinerary": plan.itinerary,
+    "step-final": !plan.waiting_for_approval && !plan.is_blocked,
+  };
+  steps.forEach((step) => (step.className = finished[step.id] ? "done" : ""));
+}
+
+
 function setLoading(isLoading) {
   submitButton.disabled = isLoading;
   newTripButton.disabled = isLoading;
+  approveButton.disabled = isLoading;
+  changeButton.disabled = isLoading;
   submitButton.textContent = isLoading ? "Planning your trip..." : "Plan my trip";
 }
 
@@ -32,64 +57,139 @@ function showError(message) {
 }
 
 
-// Sends the query to FastAPI and returns the plan
-async function requestPlan(query) {
+// Sends data to FastAPI and returns the plan
+async function sendRequest(url, data) {
   let response;
 
   try {
-    response = await fetch("/api/plan", {
+    response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: query, thread_id: threadId }),
+      body: JSON.stringify(data),
     });
   } catch {
     throw new Error("Can't reach the server. Check that it is running, then try again.");
   }
 
-  const data = await response.json().catch(() => ({}));
+  const plan = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    const hasMessage = typeof data.detail === "string";
-    throw new Error(hasMessage ? data.detail : "Something went wrong. Please try again.");
+    const hasMessage = typeof plan.detail === "string";
+    throw new Error(hasMessage ? plan.detail : "Something went wrong. Please try again.");
   }
 
-  return data;
+  return plan;
+}
+
+
+// One line of the forecast: day, weather, low and high temperature
+function makeDay(item) {
+  const row = document.createElement("li");
+  const day = new Date(item.date + "T00:00").toLocaleDateString("en", {
+    weekday: "short", day: "numeric", month: "short",
+  });
+
+  const temperature = `${Math.round(item.low_c)}° / ${Math.round(item.high_c)}°C`;
+
+  for (const text of [day, item.weather, temperature]) {
+    const cell = document.createElement("span");
+    cell.textContent = text;
+    row.append(cell);
+  }
+  return row;
+}
+
+
+// The backend sends two JSON texts, one after the other: weather now, then the forecast
+function showWeather(text) {
+  weatherDays.replaceChildren();
+  weatherNote.textContent = "";
+
+  try {
+    const [now, next] = JSON.parse("[" + text.replace("}\n{", "},{") + "]");
+    const days = next.forecast.map(makeDay);
+
+    weatherTitle.textContent = `Weather in ${now.city}`;
+    weatherNow.textContent =
+      `Now: ${Math.round(now.temperature_c)}°C, ${now.condition}. Feels like ${Math.round(now.feels_like_c)}°C.`;
+    weatherDays.append(...days);
+    weatherNote.textContent = "Lowest / highest temperature each day.";
+  } catch {
+    weatherTitle.textContent = "Weather";
+    weatherNow.textContent = "No forecast found for this destination.";
+  }
+}
+
+
+// Fills a side panel, or hides it when its agent did not run
+function showPanel(box, text) {
+  box.textContent = text;
+  box.closest("details").hidden = !text;
 }
 
 
 function showPlan(plan) {
   // The answer is markdown: marked turns it into HTML, DOMPurify removes unsafe code
   answer.innerHTML = DOMPurify.sanitize(marked.parse(plan.answer));
-  flightResults.textContent = plan.flight_results;
-  hotelResults.textContent = plan.hotel_results;
+  showPanel(budgetResults, plan.budget_results.trim());
+  showPanel(flightResults, plan.flight_results);
+  showPanel(hotelResults, plan.hotel_results);
+  showWeather(plan.weather_results);
+  weatherTitle.closest("details").hidden = !plan.weather_results;
 
+  approvalForm.hidden = !plan.waiting_for_approval;
+  changesBox.value = "";
   result.hidden = false;
   result.scrollIntoView({ behavior: "smooth" });
 }
 
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-
-  const query = queryBox.value.trim();
-  if (!query) return;
-
+// Used by all three buttons: plan, approve and request changes
+async function runAgents(url, data) {
   errorBox.hidden = true;
-  result.hidden = true;
   setLoading(true);
-  setSteps("active");
+  document.querySelector(".route").scrollIntoView({ behavior: "smooth" });
 
   try {
-    const plan = await requestPlan(query);
+    const plan = await sendRequest(url, data);
     threadId = plan.thread_id;
     showPlan(plan);
-    setSteps("done");
+    showFinishedSteps(plan);
   } catch (error) {
     setSteps("");
     showError(error.message);
   } finally {
     setLoading(false);
   }
+}
+
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+
+  const query = queryBox.value.trim();
+  if (!query) return;
+
+  result.hidden = true;
+  setSteps("active");
+  runAgents("/api/plan", { query: query, thread_id: threadId });
+});
+
+
+approveButton.addEventListener("click", () => {
+  document.getElementById("step-final").className = "active";
+  runAgents("/api/approve", { thread_id: threadId, approved: true });
+});
+
+
+approvalForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+
+  const changes = changesBox.value.trim();
+  if (!changes) return;
+
+  setSteps("active");
+  runAgents("/api/approve", { thread_id: threadId, approved: false, changes: changes });
 });
 
 

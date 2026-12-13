@@ -252,7 +252,7 @@ main {
 /* ---------- Agent progress ---------- */
 .route {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   margin: 48px 0;
   padding: 0;
   list-style: none;
@@ -404,7 +404,7 @@ main {
   text-align: left;
 }
 
-/* ---------- Flights and hotels side panel ---------- */
+/* ---------- Flights, hotels and weather side panel ---------- */
 .sources {
   display: grid;
   gap: 16px;
@@ -426,6 +426,87 @@ main {
   font-size: 0.9375rem;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+}
+
+.weather {
+  white-space: normal;
+}
+
+.weather p {
+  margin: 0;
+}
+
+.weather ul {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.weather li {
+  display: grid;
+  grid-template-columns: 6.5em 1fr auto;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+}
+
+/* ---------- Approval box ---------- */
+.approval {
+  grid-column: 1 / -1;
+  padding: 28px 36px 32px;
+  border: 2px solid var(--marigold);
+  border-radius: 14px;
+  background: var(--white);
+}
+
+.approval h2 {
+  margin: 0 0 8px;
+  font-size: 1.5rem;
+}
+
+.approval p {
+  margin: 0 0 16px;
+}
+
+.approval label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.approval textarea {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--mist);
+  resize: vertical;
+}
+
+.approval-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.change-button {
+  padding: 14px 20px;
+  border: 1px solid var(--teal);
+  border-radius: 10px;
+  background: var(--white);
+  font-weight: 600;
+}
+
+.change-button:hover {
+  background: var(--mist);
+}
+
+.change-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 /* ---------- Smaller screens ---------- */
@@ -479,7 +560,8 @@ main {
     border-left: 2px solid var(--teal);
   }
 
-  .plan {
+  .plan,
+  .approval {
     padding: 24px 22px 28px;
   }
 }

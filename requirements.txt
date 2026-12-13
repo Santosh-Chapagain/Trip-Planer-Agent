@@ -11,3 +11,8 @@ pycountry
 requests
 certifi
 python-dotenv
+
+langchain-mcp-adapters
+aviationstack-mcp
+nest_asyncio
+mcp

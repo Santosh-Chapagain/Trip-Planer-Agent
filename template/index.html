@@ -20,7 +20,7 @@
 
     <div class="hero-text">
       <h1>Tell us the trip.<br>Get the whole plan.</h1>
-      <p>Flights, hotels and a day-by-day itinerary from one message.</p>
+      <p>Flights, hotels, weather and a day-by-day itinerary from one message.</p>
     </div>
 
     <svg class="flight-path" viewBox="0 0 540 220" aria-hidden="true">
@@ -56,15 +56,23 @@
 
     <p id="error" class="error" role="alert" hidden></p>
 
-    <!-- The four agents. Add class "active" while working, "done" when finished -->
+    <!-- The six steps. Add class "active" while working, "done" when finished -->
     <ol class="route" aria-label="Planning progress">
       <li id="step-flights">
         <strong>Flights</strong>
-        <span>Finds direct flights</span>
+        <span>Checks airlines and fares</span>
       </li>
       <li id="step-hotels">
         <strong>Hotels</strong>
         <span>Searches places to stay</span>
+      </li>
+      <li id="step-weather">
+        <strong>Weather</strong>
+        <span>Checks the forecast</span>
+      </li>
+      <li id="step-budget">
+        <strong>Budget</strong>
+        <span>Compares cost and budget</span>
       </li>
       <li id="step-itinerary">
         <strong>Itinerary</strong>
@@ -72,7 +80,7 @@
       </li>
       <li id="step-final">
         <strong>Final plan</strong>
-        <span>Puts it all together</span>
+        <span>Written after you approve</span>
       </li>
     </ol>
 
@@ -85,7 +93,12 @@
 
       <aside class="sources">
         <details open>
-          <summary>Flights found</summary>
+          <summary>Budget</summary>
+          <div id="budget-results" class="source-text"></div>
+        </details>
+
+        <details open>
+          <summary>Flight report</summary>
           <div id="flight-results" class="source-text"></div>
         </details>
 
@@ -93,7 +106,29 @@
           <summary>Hotels found</summary>
           <div id="hotel-results" class="source-text"></div>
         </details>
+
+        <details open>
+          <summary id="weather-title">Weather</summary>
+          <div class="source-text weather">
+            <p id="weather-now"></p>
+            <ul id="weather-days"></ul>
+            <p id="weather-note"></p>
+          </div>
+        </details>
       </aside>
+
+      <!-- Shown only while the plan waits for the user's approval -->
+      <form id="approval" class="approval" hidden>
+        <h2>Happy with this plan?</h2>
+        <p>Approve it to get your final plan, or tell us what to change.</p>
+        <label for="changes">Changes you want</label>
+        <textarea id="changes" rows="2" maxlength="200" required
+          placeholder="Choose cheaper hotels"></textarea>
+        <div class="approval-buttons">
+          <button id="approve" class="plan-button" type="button">Approve plan</button>
+          <button id="change" class="change-button" type="submit">Request changes</button>
+        </div>
+      </form>
 
     </section>
   </main>
