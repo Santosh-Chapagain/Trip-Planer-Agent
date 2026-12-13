@@ -191,7 +191,7 @@ A result is an empty string when its agent didn't run.
 ```
 ├── app.py                   FastAPI routes
 ├── backend.py               Agents, guardrail, human approval and LangGraph workflow
-├── mcp_client_test.py       Connects to the Tavily, Aviationstack and weather MCP servers
+├── mcp_client.py            Connects to the Tavily, Aviationstack and weather MCP servers
 ├── custom_weather_mcp.py    Weather MCP server (OpenWeather)
 ├── tools/
 │   ├── flight_tool.py       Aviationstack live flight search

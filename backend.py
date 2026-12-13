@@ -20,7 +20,7 @@ import os
 import certifi
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
-from mcp_client_test import tavily_search, airline_routes, get_weather
+from mcp_client import tavily_search, airline_routes, get_weather
 load_dotenv()
 
 os.environ["SSL_CERT_FILE"] = certifi.where()
