@@ -23,6 +23,7 @@ NOMINATIM = "https://nominatim.openstreetmap.org"
 PLACE_KINDS = {
     "hotel": ["hotel", "guest house"],
     "restaurant": ["restaurant"],
+    "bus": ["bus station", "bus park", "ticket"],
 }
 
 RIDE_APPS = {
@@ -111,7 +112,7 @@ def place_name(lat: float, lon: float):
 
 @mcp.tool()
 def nearby(lat: float, lon: float, kind: str, radius_km: float = 2):
-    """Find hotels or restaurants near a point. kind: hotel or restaurant."""
+    """Find hotels, restaurants or bus parks near a point. kind: hotel, restaurant or bus."""
     if kind not in PLACE_KINDS:
         return {"error": f"kind must be one of {list(PLACE_KINDS)}"}
 
@@ -131,6 +132,9 @@ def nearby(lat: float, lon: float, kind: str, radius_km: float = 2):
             name = result["name"]
             # Skip places with no real name, such as one just called "Hotel"
             if not name or name.lower() in PLACE_KINDS[kind] or name in places:
+                continue
+            # Skip areas and crossroads named after a place, such as "Paras Bus Park Chowk"
+            if result.get("category") == "place":
                 continue
             extra = result.get("extratags") or {}
             place_lat, place_lon = float(result["lat"]), float(result["lon"])

@@ -30,7 +30,8 @@ class TripRequest(BaseModel):
 
 @app.get("/")
 def home():
-    return FileResponse(BASE_DIR / "template" / "index.html")
+    # no-cache: the browser checks for a new page each time, so it gets the newest ?v= files
+    return FileResponse(BASE_DIR / "template" / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 # Sends each event as one line of JSON, as soon as it is ready.

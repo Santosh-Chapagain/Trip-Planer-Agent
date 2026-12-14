@@ -27,6 +27,7 @@ const PANELS = [
   ["budget_results", "Budget"],
   ["transport_results", "Transport report"],
   ["hotel_results", "Hotels found"],
+  ["places_results", "Places to visit"],
   ["weather_results", "Weather"],
 ];
 
@@ -241,7 +242,9 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
 
 // ---------- Option cards: buses, jeeps, flights and hotels ----------
 
-const CARD_KINDS = { bus: "Bus", jeep: "Jeep", flight: "Flight", hotel: "Hotel" };
+const CARD_KINDS = {
+  bus: "Bus", jeep: "Jeep", flight: "Flight", hotel: "Hotel", place: "Place", buspark: "Bus park",
+};
 
 
 // Adds a small text element. textContent, never HTML: card text comes from web search.
@@ -282,8 +285,11 @@ function makeCard(card) {
   addText(box, "p", "card-kind", CARD_KINDS[card.kind] || card.kind);
   addText(box, "p", "card-title", card.title);
   if (card.details) addText(box, "p", "card-details", card.details);
-  const price = addText(box, "p", "card-price", card.price || "Price not listed");
-  if (!card.price) price.classList.add("unknown");
+  // A bus park has no price, so it sends null and shows no price line
+  if (card.price !== null) {
+    const price = addText(box, "p", "card-price", card.price || "Price not listed");
+    if (!card.price) price.classList.add("unknown");
+  }
 
   const buttons = document.createElement("div");
   buttons.className = "card-buttons";
@@ -324,9 +330,47 @@ function makeCards(cards) {
 }
 
 
+// Buttons under a question from the agents, so the user can answer with one tap:
+// "Share my location", or a choice such as "By bus or jeep".
+// question is the user's message, sent again once the location is shared.
+function makeQuestionButtons(plan, question) {
+  const box = document.createElement("div");
+  box.className = "question-buttons";
+  const row = addText(box, "div", "question-row", "");
+  const note = addText(box, "p", "location-ask-note", "");
+
+  if (plan.needs_location) {
+    const share = addText(row, "button", "location-share", "Share my location");
+    share.type = "button";
+    share.addEventListener("click", async () => {
+      if (isBusy) return;
+      if (!(await getLocation())) {
+        note.textContent = LOCATION_BLOCKED;
+        return;
+      }
+      // Keep sharing it for the next messages too, like the Location menu does
+      useLocation.checked = true;
+      localStorage.setItem(USE_LOCATION_KEY, "yes");
+      sendMessage(question);
+    });
+  }
+
+  for (const choice of plan.choices || []) {
+    const button = addText(row, "button", "choice", choice);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      if (!isBusy) sendMessage(choice);
+    });
+  }
+  return box;
+}
+
+
 // The bot's answer: the text, the option cards and the changed results.
 // It goes into the message that already holds the list of steps.
-function addAnswer(plan, message) {
+// question is the user's message, for the buttons under a question.
+// It is empty for older turns of a saved trip, so they show no buttons.
+function addAnswer(plan, message, question) {
   if (plan.is_blocked) message.classList.add("blocked");
 
   // The answer is markdown: marked turns it into HTML, DOMPurify removes unsafe code
@@ -334,6 +378,11 @@ function addAnswer(plan, message) {
   answer.className = "answer";
   answer.innerHTML = DOMPurify.sanitize(marked.parse(plan.answer));
   message.append(answer);
+
+  const hasChoices = plan.choices && plan.choices.length;
+  if (question && (plan.needs_location || hasChoices)) {
+    message.append(makeQuestionButtons(plan, question));
+  }
 
   // Trips saved before cards existed have none
   if (plan.cards && plan.cards.length) {
@@ -395,7 +444,7 @@ async function talk(url, data, userText, waitingText) {
         gotAnswer = true;
         threadId = event.thread_id;
         const seconds = steps.stop();
-        addAnswer(event, message);
+        addAnswer(event, message, userText);
         saveTurn({ user: userText, steps: steps.labels(), seconds: seconds, plan: event });
       }
     });
@@ -412,6 +461,8 @@ async function talk(url, data, userText, waitingText) {
 
 
 function sendMessage(text) {
+  // The question is answered now, so its buttons go
+  document.querySelectorAll(".question-buttons").forEach((box) => box.remove());
   talk(
     "/api/plan",
     { query: text, thread_id: threadId, city: homeCity.value.trim() || null },
@@ -506,7 +557,9 @@ function showTrip(trip) {
     });
     steps.stop(turn.seconds);
 
-    addAnswer(turn.plan, message);
+    // Only the last turn can still be waiting for an answer
+    const isLast = turn === trip.turns.at(-1);
+    addAnswer(turn.plan, message, isLast ? turn.user : "");
   }
 
   localStorage.setItem(OPEN_TRIP_KEY, trip.id);
@@ -577,6 +630,7 @@ tripsPanel.addEventListener("beforetoggle", (event) => {
 const CITY_KEY = "home-city";
 const USE_LOCATION_KEY = "use-location";
 const LOCATION_TEXT = "Sent with each message, rounded to about 100 m.";
+const LOCATION_BLOCKED = "Location is blocked. Allow it in your browser's site settings, then try again.";
 
 
 // Asks the browser where the user is. Gives null if the user says no, or it fails.
@@ -609,7 +663,7 @@ useLocation.addEventListener("change", async () => {
   // Ask for permission now, not in the middle of sending a message
   if (useLocation.checked && !(await getLocation())) {
     useLocation.checked = false;
-    locationNote.textContent = "Location is blocked. Allow it in your browser's site settings, then try again.";
+    locationNote.textContent = LOCATION_BLOCKED;
   }
   localStorage.setItem(USE_LOCATION_KEY, useLocation.checked ? "yes" : "no");
 });
