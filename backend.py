@@ -4,12 +4,16 @@ from langchain_core.messages import (
     HumanMessage,
     AIMessage,
     SystemMessage,
+    ToolMessage,
 )
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import StateGraph, START, END
 from psycopg.rows import dict_row
 import psycopg
 import uuid
+import json
+import re
+from functools import cache
 from urllib.parse import urlparse, quote_plus
 import operator
 from datetime import date
@@ -18,7 +22,7 @@ import os
 import certifi
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
-from mcp_client import tavily_results, get_weather, nepal_tool
+from mcp_client import tavily_results, nepal_tool, expense_tool, expense_tool_list
 load_dotenv()
 
 os.environ["SSL_CERT_FILE"] = certifi.where()
@@ -82,19 +86,33 @@ class TravelState(TypedDict):
     user_place: dict       # where the user is now: {"name", "lat", "lon"}, empty if not shared
     near_user: bool        # True for "near me" questions: hotels and places are searched around the user
     origin: str            # where this trip starts
+    origin_place: dict     # the start on the map: {"name", "full_name", "lat", "lon"}, for the trip map
     travel_by: str         # "road" (bus or jeep), "flight", "any", or "" if the user hasn't said
     transport_results: str
     transport_options: list  # each bus or flight with its booking link, for the cards
+    route_legs: list         # each part of the journey with its note, for the route timeline
     bus_parks: list          # bus parks and ticket counters where the first bus leaves, for the cards
+    ride_from: str           # where a ride inside a town starts, if the user named it
+    ride_to: str             # where the ride goes, such as "Pokhara Buspark, Bharatpur"
+    ride_results: str
+    ride: dict               # the ride's route link and ride apps, for the card
+    expenses: dict           # what the user spent on this trip, from the expense tracker, for the card
+    answered: bool           # True when an agent already wrote the answer, so the final agent is skipped
     hotel_results: str
     hotel_options: list      # each hotel with its link, for the cards
     places_results: str
     places_options: list     # each place to visit with its map link, for the cards
+    nearby_results: str      # hotels and places near the user now, kept apart from the trip plan
+    nearby_hotels: list
+    nearby_places: list
     destination: str
     destination_place: dict  # the destination on the map: {"name", "full_name", "lat", "lon"}
     weather_results: str
+    weather_days: list       # the 5-day forecast: date, low, high and sky, for the weather cards
     budget_results: str
     itinerary: str
+    plan_days: list          # the day plan for the page: each day's parts, places and where to sleep
+    plan_tips: list          # a few practical tips for the whole trip
     llm_calls: int
 
 
@@ -102,14 +120,24 @@ class TravelState(TypedDict):
 EMPTY_RESULTS = {
     "transport_results": "",
     "transport_options": [],
+    "route_legs": [],
+    "origin_place": {},
     "bus_parks": [],
+    "ride_results": "",
+    "ride": {},
     "hotel_results": "",
     "hotel_options": [],
     "places_results": "",
     "places_options": [],
+    "nearby_results": "",
+    "nearby_hotels": [],
+    "nearby_places": [],
     "weather_results": "",
+    "weather_days": [],
     "budget_results": "",
     "itinerary": "",
+    "plan_days": [],
+    "plan_tips": [],
 }
 
 
@@ -117,8 +145,8 @@ EMPTY_RESULTS = {
 # Supervisor Agent (with guardrail)
 # =========================
 
-AGENT_ORDER = ["transport_agent", "hotel_agent", "places_agent", "weather_agent",
-               "budget_agent", "itinerary_agent"]
+AGENT_ORDER = ["transport_agent", "ride_agent", "expense_agent", "hotel_agent", "places_agent",
+               "weather_agent", "budget_agent", "itinerary_agent"]
 
 BLOCK_MESSAGE = (
     "Sorry, I can only help with travel in Nepal, such as trips, buses, hotels, "
@@ -136,6 +164,7 @@ You get the current trip request and the user's new message. Check only the new 
 
 is_travel: true if the new message is about travel: trips, buses, flights, rides, hotels,
 weather, itineraries, food, places to visit, permits, visas, packing or travel budget.
+Money the user spent on the trip is travel too, such as "spent 800 on dinner".
 Short follow-ups about the current trip are travel too, such as "make it cheaper" or "change day 3".
 False if it asks for anything else, such as coding, homework or politics.
 
@@ -183,12 +212,20 @@ asks_about: what the new message asks about.
 - trip_plan: a new trip plan, or a change to it, such as days, dates, places or the starting place
 - transport, hotels, places or weather: a question about only that one thing,
   such as "are there buses from Chitwan to Besisahar?"
+- ride: a taxi or ride to a place in town, such as "ride to Pokhara Buspark"
+- expense: money the user spent on this trip, a budget to track, or what they spent so far,
+  such as "spent 800 on dinner" or "how much have I spent?"
 - other: anything else, such as food, permits, costs, or an answer to your question
+
+ride_to: for a ride, the place to go with its town, such as "Pokhara Buspark, Bharatpur". Otherwise empty.
+ride_from: for a ride, where it starts, only if the user says. Otherwise empty.
 
 agents: choose only the agents needed:
 - transport_agent: how to travel between two places in Nepal, by bus, jeep or flight
 - hotel_agent: hotels and places to stay
 - places_agent: places to visit and things to do
+- ride_agent: a taxi or ride inside a town, such as to a bus park or hotel
+- expense_agent: saves, lists and deletes what the user spent on this trip
 - weather_agent: weather and packing
 - budget_agent: trip cost, and whether the user's budget is enough
 - itinerary_agent: a day-by-day plan
@@ -215,8 +252,8 @@ class SupervisorPlan(BaseModel):
     is_new_trip: bool = Field(
         description="True if there is no current trip, or the message starts a different trip or topic")
     origin: str = Field(description="Where the trip starts, in English. Empty if not known")
-    agents: list[Literal["transport_agent", "hotel_agent", "places_agent", "weather_agent",
-                         "budget_agent", "itinerary_agent"]]
+    agents: list[Literal["transport_agent", "ride_agent", "expense_agent", "hotel_agent", "places_agent",
+                         "weather_agent", "budget_agent", "itinerary_agent"]]
     destination: str = Field(
         description='Main destination in Nepal in English with its district, for example "Rara Lake, Mugu"')
     travel_by: Literal["", "road", "flight", "any"] = Field(
@@ -227,14 +264,33 @@ class SupervisorPlan(BaseModel):
         description="True only if the user asks for a trip plan, an itinerary or a number of days")
     gave_budget: bool = Field(
         description="True only if the user gives a budget amount or asks what the trip costs")
-    asks_about: Literal["trip_plan", "transport", "hotels", "places", "weather", "other"] = Field(
+    asks_about: Literal["trip_plan", "transport", "hotels", "places", "weather", "ride", "expense", "other"] = Field(
         description="What the new message asks about. One thing, or trip_plan for a plan or a change to it")
+    ride_to: str = Field(description='For a ride: the place to go with its town, such as "Pokhara Buspark, Bharatpur". Otherwise empty')
+    ride_from: str = Field(description="For a ride: where it starts, only if the user says. Otherwise empty")
 
 
 # A small model sometimes sends back an empty or broken answer.
 # with_retry asks again, up to 3 tries, before the trip fails.
 guardrail_llm = llm.with_structured_output(GuardrailCheck, method="json_schema", strict=True).with_retry(stop_after_attempt=3)
 supervisor_llm = llm.with_structured_output(SupervisorPlan, method="json_schema", strict=True).with_retry(stop_after_attempt=3)
+
+
+# A tap on "By bus" or "By flight" answers our travel question. The code knows what it means,
+# so no LLM reads it: a small model once took "By bus" for a ride inside a town.
+# Gives the plan for that answer, or None for any other message.
+def travel_button_plan(state: TravelState):
+    travel_by = TRAVEL_ANSWERS.get(state["user_message"].strip().lower())
+    waiting = state.get("asked_agents") or []
+    if not travel_by or "transport_agent" not in waiting:
+        return None
+    return SupervisorPlan(
+        trip_request=f"{state['user_query']} Travel {state['user_message'].strip().lower()}.",
+        is_new_trip=False, origin="", destination="", travel_by=travel_by,
+        agents=[], near_user=False, ask_user="", asks_about="transport", ride_to="", ride_from="",
+        # The agents that waited for this answer decide these, so none is dropped below
+        wants_trip_plan="itinerary_agent" in waiting, gave_budget="budget_agent" in waiting,
+    )
 
 
 def supervisor_agent(state: TravelState):
@@ -245,13 +301,14 @@ Current trip request: {state['user_query'] or 'none yet'}
 New message: {state['user_message']}
 """
 
-    # Step 1: guardrail checks the topic
-    check = guardrail_llm.invoke([
+    # Step 1: guardrail checks the topic. A tap on our own answer button needs no check.
+    button_plan = travel_button_plan(state)
+    check = None if button_plan else guardrail_llm.invoke([
         SystemMessage(content=GUARDRAIL_PROMPT),
         HumanMessage(content=chat)
     ])
 
-    if not check.is_travel or not check.in_nepal:
+    if check and (not check.is_travel or not check.in_nepal):
         # Off topic or outside Nepal: block it, no other agent runs. The trip so far is kept.
         message = BLOCK_MESSAGE if not check.is_travel else NEPAL_ONLY_MESSAGE
         return {
@@ -266,7 +323,7 @@ New message: {state['user_message']}
 Home city: {state['user_home'] or 'not given'}
 Now near: {state['user_place'].get('name') or 'not shared'}
 """
-        plan = supervisor_llm.invoke([
+        plan = button_plan or supervisor_llm.invoke([
             SystemMessage(content=SUPERVISOR_PROMPT),
             HumanMessage(content=where + chat)
         ])
@@ -278,14 +335,46 @@ Now near: {state['user_place'].get('name') or 'not shared'}
             "destination": plan.destination or state["destination"],
             "travel_by": plan.travel_by or state.get("travel_by", ""),
             "asked_agents": [],
-            "llm_calls": state.get("llm_calls", 0) + 2
+            "llm_calls": state.get("llm_calls", 0) + (0 if button_plan else 2)
         }
 
+        # A ride or "near me" is a question on the road. It never starts a new trip
+        # or changes the trip request, so the trip plan made at home stays as it is.
+        answers_ride = "ride_agent" in (state.get("asked_agents") or []) and plan.asks_about != "trip_plan"
+        on_the_go = plan.near_user or plan.asks_about == "ride" or answers_ride
+        is_new_trip = plan.is_new_trip and not on_the_go
+
         agents = plan.agents
-        waiting = [] if plan.is_new_trip else state.get("asked_agents", [])
-        if plan.is_new_trip:
+        waiting = [] if is_new_trip else state.get("asked_agents", [])
+        if is_new_trip:
             # A different trip: forget the old results
             update.update(EMPTY_RESULTS)
+        if on_the_go:
+            update.update({"user_query": state["user_query"] or plan.trip_request,
+                           "origin": state["origin"], "destination": state["destination"]})
+        if plan.near_user:
+            # A new "near me" search replaces only the last one
+            update.update({"nearby_results": "", "nearby_hotels": [], "nearby_places": []})
+
+        if plan.asks_about == "expense":
+            # Spending money on the trip does not change the trip itself
+            update.update({"user_query": state["user_query"], "origin": state["origin"],
+                           "destination": state["destination"]})
+
+        if plan.asks_about == "ride" or "ride_agent" in waiting:
+            # A ride inside a town does not change the trip's start or destination.
+            # An answer to our question about the ride keeps what the user said before.
+            ride_to = plan.ride_to or (state.get("ride_to", "") if waiting else "")
+            if not ride_to and "ride_agent" in waiting and plan.asks_about not in ("hotels", "weather", "transport", "expense"):
+                # We asked "Where do you want to go?", so the reply is the place,
+                # even when the model misses it. Else the same question would come back.
+                ride_to = state["user_message"].strip()
+            update.update({
+                "origin": state["origin"],
+                "destination": state["destination"],
+                "ride_from": plan.ride_from or (state.get("ride_from", "") if waiting else ""),
+                "ride_to": ride_to,
+            })
 
         if waiting:
             # The user answered our question: run the agents that waited for it
@@ -299,7 +388,12 @@ Now near: {state['user_place'].get('name') or 'not shared'}
             agents = agents + ["budget_agent", "itinerary_agent"]
 
         # The code has the last word, so a small model can't run the wrong agents:
-        # a day plan only when the user asks for one, a cost estimate only with a budget.
+        # a ride only when the user asks for one, a day plan only when the user asks for one,
+        # a cost estimate only with a budget.
+        if plan.asks_about != "ride" and "ride_agent" not in waiting:
+            agents = [name for name in agents if name != "ride_agent"]
+        if plan.asks_about != "expense":
+            agents = [name for name in agents if name != "expense_agent"]
         if not plan.wants_trip_plan:
             agents = [name for name in agents if name != "itinerary_agent"]
         if not plan.gave_budget:
@@ -320,6 +414,14 @@ Now near: {state['user_place'].get('name') or 'not shared'}
             elif not update["travel_by"]:
                 question = TRAVEL_QUESTION
                 update["choices"] = TRAVEL_CHOICES
+
+        # A ride needs a place to go, and a start: the place the user named or where they are
+        if not question and "ride_agent" in agents:
+            if not update.get("ride_to"):
+                question = RIDE_TO_QUESTION
+            elif not update.get("ride_from") and here.get("lat") is None:
+                question = RIDE_FROM_QUESTION
+                update["needs_location"] = True
 
         # "Near me" needs to know where the user is. The page shows a button to share it.
         if not question and plan.near_user and agents and here.get("lat") is None:
@@ -354,11 +456,15 @@ Now near: {state['user_place'].get('name') or 'not shared'}
 
 # For a question about one thing, the one agent that answers it
 ONE_AGENT = {"transport": "transport_agent", "hotels": "hotel_agent",
-             "places": "places_agent", "weather": "weather_agent"}
+             "places": "places_agent", "weather": "weather_agent", "ride": "ride_agent",
+             "expense": "expense_agent"}
 
 START_QUESTION = "Where will you start your journey from? Type a town, or share your location with the button below."
 TRAVEL_QUESTION = "How do you want to travel?"
 TRAVEL_CHOICES = ["By bus", "By flight"]
+TRAVEL_ANSWERS = {"by bus": "road", "by flight": "flight"}  # what each choice means, for travel_by
+RIDE_TO_QUESTION = "Where do you want to go?"
+RIDE_FROM_QUESTION = "Share your location so I can show the route, or tell me where you start from."
 NEAR_QUESTION = "Share your location so I can search near you, or tell me the area you're in."
 
 
@@ -371,6 +477,25 @@ def search_place(state: TravelState):
         return {"name": name, "full_name": f"{name}, Nepal", "lat": here.get("lat"), "lon": here.get("lon")}
     place = state.get("destination_place") or {}
     return {"name": state["destination"], "full_name": f"{state['destination']}, Nepal", **place}
+
+
+# The towns where the traveller sleeps: the stops on the way, then the destination.
+# A stop is the end of a part of the journey where people stay the night, such as Dharan
+# on the way from Chitwan to Taplejung. At most 3 towns, each {"name", "full_name", "lat", "lon"}.
+def stay_places(state: TravelState):
+    destination = search_place(state)
+    if state.get("near_user"):
+        return [destination]
+    stops = []
+    for leg in (state.get("route_legs") or [])[:-1]:
+        if leg.get("overnight") and leg["end"] not in stops and leg["end"] != town_name(destination):
+            stops.append(leg["end"])
+    return [find_on_map(stop) or {"name": stop} for stop in stops[:2]] + [destination]
+
+
+# The short name of a place, such as "Dharan" for "Dharan, Sunsari"
+def town_name(place: dict):
+    return place["name"].split(",")[0].strip()
 
 
 # Finds a place in Nepal on the map. Tries "Rara Lake, Mugu", then "Rara Lake".
@@ -401,12 +526,20 @@ def district_of(full_name: str):
     return ""
 
 
+# True for a whole district, such as "Chitwan", and not a town in it, such as "Ratnanagar, Chitwan"
+def is_district(place: dict):
+    full_name = place.get("full_name", "")
+    return bool(full_name) and full_name.split(",")[0].strip() == district_of(full_name)
+
+
 # Decides which node runs next
 def next_agent(state: TravelState):
     if state["is_blocked"] or state["ask_user"]:
         return END
     if state["agents_to_run"]:
         return state["agents_to_run"][0]
+    if state.get("answered"):
+        return END
     return "final_agent"
 
 
@@ -428,10 +561,13 @@ class Leg(BaseModel):
     end: str = Field(description="Where this part ends, in English")
     mode: Literal["bus", "jeep", "flight"]
     note: str = Field(description="One short line on how people take this part, such as how to reach the bus hub or where jeeps leave from")
+    local: bool = Field(description="True only for a short local hop, under about 30 km, to reach a bus hub, such as Ratnanagar to Bharatpur. Nobody books a ticket for it")
+    bus_names: str = Field(description="How bus companies and ticket sites write this route, often with the district or the main bus town, such as Chitwan to Dharan for Bharatpur to Dharan. Empty for a flight or a local part")
+    overnight: bool = Field(description="True if travellers usually sleep at the end of this part and go on the next day")
 
 
 class Route(BaseModel):
-    legs: list[Leg] = Field(description="The parts of the journey in order, 1 to 3")
+    legs: list[Leg] = Field(description="The parts of the journey in order, 1 to 4")
 
 
 class TransportOption(BaseModel):
@@ -454,17 +590,20 @@ route_llm = route_model.with_structured_output(Route, method="json_schema", stri
 transport_llm = llm.with_structured_output(TransportPlan, method="json_schema", strict=True).with_retry(stop_after_attempt=3)
 
 
-# Search results as numbered text, so the LLM can name its source by number
+# Search results as numbered text, so the LLM can name its source by number.
+# A result searched for one town says so, such as "(searched for Dharan)".
 def numbered(results):
     return "\n\n".join(
-        f"[{number}] {result['url']}\n{result['content'][:300]}"
+        f"[{number}] {result['url']}"
+        + (f" (searched for {result['town']})" if result.get("town") else "")
+        + f"\n{result['content'][:300]}"
         for number, result in enumerate(results, start=1)
     )
 
 
 # The bus parks and ticket counters near a town, from the map, so the user knows
-# where to go for a bus. Up to 4, nearest first. Empty if the map has none.
-def bus_parks_near(town: str):
+# where to go for the bus to going_to. Up to 4, nearest first. Empty if the map has none.
+def bus_parks_near(town: str, going_to: str):
     place = find_on_map(town)
     if place.get("lat") is None:
         return []
@@ -472,7 +611,7 @@ def bus_parks_near(town: str):
         found = nepal_tool("nearby", lat=place["lat"], lon=place["lon"], kind="bus", radius_km=5)
     except Exception:
         return []
-    return [{"name": park["name"], "town": town, "map": park["map"],
+    return [{"name": park["name"], "town": town, "to": going_to, "map": park["map"],
              "distance": f"{park['distance_km']} km from {town} centre"}
             for park in found.get("places", [])[:4]]
 
@@ -485,13 +624,24 @@ def transport_agent(state: TravelState):
     }
 
     if not start:
-        return {**update, "transport_options": [], "bus_parks": [],
+        return {**update, "transport_options": [], "bus_parks": [], "route_legs": [],
                 "transport_results": "Starting place unknown. Ask the user where they start from."}
 
     # Step 1: where both places are, and how people usually travel between them.
     # A village like Sikles has no direct bus: you go to Pokhara first, then take a jeep.
     start_place = find_on_map(start)
     start = start_place.get("name") or start  # with its district, such as "Ratnanagar, Chitwan"
+
+    # "Chitwan" is a whole district, not a town. Start from the user's home town if it is
+    # in that district, else from the district's main bus town.
+    start_rule = ""
+    if is_district(start_place):
+        home = find_on_map(state["user_home"]) if state.get("user_home") else {}
+        if home.get("full_name") and district_of(home["full_name"]) == town_name(start_place):
+            start_place, start = home, home["name"]
+        else:
+            start_rule = (f"\n- {start} is a whole district, not a town. Start the journey from its "
+                          "main bus town, with no local part before it.")
     end_place = state.get("destination_place") or {}
     travel_by = state.get("travel_by", "")
     ways = {"road": "by bus or jeep", "flight": "by flight"}.get(travel_by, "by bus, jeep or flight")
@@ -502,7 +652,8 @@ def transport_agent(state: TravelState):
     try:
         how = tavily_results(f"how to reach {end} from {start} {ways}, Nepal")
     except Exception:
-        return {**update, "transport_options": [], "bus_parks": [],
+        return {**update, "transport_options": [], "bus_parks": [], "route_legs": [],
+                "origin_place": start_place,
                 "transport_results": "Couldn't search buses and flights right now."}
 
     route = route_llm.invoke([
@@ -521,29 +672,43 @@ Split the journey into parts, the way people usually travel it.
 - Change at the town where the road to the destination leaves the main highway.
   Never go past that town to a bigger city and come back.
 - For a village with no direct bus, first go to the nearest city, then take a jeep or local bus.
-- If the start is a small town, start the first bus part from the nearest main bus hub,
-  such as Bharatpur or Tandi for towns in Chitwan. In that part's note, say how to reach the hub,
-  such as by local bus or taxi.
+- If the start is a small town, first add a short local part to the nearest main bus hub,
+  such as Ratnanagar to Bharatpur, with local true. The long bus then starts from the hub.
+- bus_names: how bus companies write the route. They often use the district or the main bus town,
+  such as Chitwan or Narayangadh for Bharatpur.
+- overnight: true if people usually stop for the night at the end of the part, such as after
+  a long day bus, and go on the next day. Always false for the last part.
 - Search results often describe the trip from Kathmandu or Pokhara. Do not copy that.
   Plan from the user's start.
-- {rule}
+- {rule}{start_rule}
 - Write place names exactly as they are spelled in English, such as Nepalgunj.
   Write only the short name, such as Besisahar, without the district or province.
 Use the search results, and your own knowledge of Nepal where they say nothing.
 """)
     ])
-    legs = route.legs[:3] or [Leg(start=start, end=end, mode="bus", note="")]
+    legs = route.legs[:4] or [Leg(start=start, end=end, mode="bus", note="", local=False, bus_names="", overnight=False)]
+
+    # The name of each part, such as "Part 1 · Bharatpur to Besisahar · bus".
+    # The cards use the same name, so the page can put them under their part.
+    def part_name(number, leg):
+        name = f"{leg.start} to {leg.end} · {leg.mode}"
+        return f"Part {number} · {name}" if len(legs) > 1 else name
 
     # Step 2: search each part. Flights: booking websites. Jeeps: contact numbers.
     # Buses: booking websites, and also local ticket counters and agencies,
-    # which sell many tickets but are not on booking websites.
+    # which sell many tickets but are not on booking websites. Bus searches use the names
+    # bus companies use, such as "Chitwan to Dharan", or they find nothing.
+    # A local hop to the bus hub is not searched: nobody books a local bus.
     results = list(how)
     for leg in legs:
+        if leg.local:
+            continue
+        route_name = leg.bus_names or f"{leg.start} to {leg.end}"
         if leg.mode == "jeep":
             searches = [(f"{leg.start} to {leg.end} jeep contact number, Nepal", None)]
         elif leg.mode == "bus":
-            searches = [(f"{leg.start} to {leg.end} bus ticket booking, Nepal", BOOKING_SITES),
-                        (f"{leg.start} to {leg.end} bus ticket counter travel agency phone number, Nepal", None)]
+            searches = [(f"{route_name} bus ticket booking, Nepal", BOOKING_SITES),
+                        (f"{route_name} bus ticket counter travel agency phone number, Nepal", None)]
         else:
             searches = [(f"{leg.start} to {leg.end} flight ticket booking, Nepal", BOOKING_SITES)]
         for query, sites in searches:
@@ -555,7 +720,8 @@ Use the search results, and your own knowledge of Nepal where they say nothing.
     # Step 3: the LLM lists the options. It names the number of its source,
     # never a link, so it can't make one up.
     parts = "\n".join(f"{number}. {leg.start} to {leg.end} by {leg.mode}"
-                      for number, leg in enumerate(legs, start=1))
+                      + (f" (bus companies write it as {leg.bus_names})" if leg.bus_names else "")
+                      for number, leg in enumerate(legs, start=1) if not leg.local)
     plan = transport_llm.invoke([
         SystemMessage(content="You are an expert on buses, jeeps and domestic flights in Nepal."),
         HumanMessage(content=f"""
@@ -585,19 +751,19 @@ Rules:
     for option in plan.options:
         if travel_by == "road" and option.mode == "flight":
             continue
-        if 1 <= option.source <= len(results) and 1 <= option.leg <= len(legs):
+        if 1 <= option.source <= len(results) and 1 <= option.leg <= len(legs) and not legs[option.leg - 1].local:
             if sum(kept["leg"] == option.leg for kept in options) == 3:
                 continue  # 3 options for each part are enough
-            leg = legs[option.leg - 1]
-            part = f"{leg.start} to {leg.end} · {leg.mode}"
-            if len(legs) > 1:
-                part = f"Part {option.leg} · {part}"
+            part = part_name(option.leg, legs[option.leg - 1])
             link = results[option.source - 1]["url"]
             options.append({**option.model_dump(exclude={"source"}), "link": link, "part": part})
 
     # Step 5: a short text report for the itinerary and final agents
     lines = [f"{start} to {end}" + (f", in {len(legs)} parts:" if len(legs) > 1 else ":")]
     for number, leg in enumerate(legs, start=1):
+        if leg.local:
+            lines.append(f"{number}. {leg.start} to {leg.end} by local bus or taxi, no booking needed. {leg.note}".strip())
+            continue
         lines.append(f"{number}. {leg.start} to {leg.end} by {leg.mode}. {leg.note}".strip())
         found = [option for option in options if option["leg"] == number]
         for option in found:
@@ -608,11 +774,11 @@ Rules:
         if not found:
             lines.append("   - No bookings or contacts found.")
 
-    # Step 6: where the first bus leaves from, from the map
-    bus_legs = [leg for leg in legs if leg.mode == "bus"]
-    bus_parks = bus_parks_near(bus_legs[0].start) if bus_legs else []
+    # Step 6: where the main bus leaves from, from the map. A local hop to the hub is not the main bus.
+    main_bus = next((leg for leg in legs if leg.mode == "bus" and not leg.local), None)
+    bus_parks = bus_parks_near(main_bus.start, main_bus.end) if main_bus else []
     if bus_parks:
-        lines.append(f"\nBus parks and ticket counters in {bus_legs[0].start}:")
+        lines.append(f"\nBus parks and ticket counters in {main_bus.start}:")
         lines += [f"- {park['name']}, {park['distance']} ([map]({park['map']}))" for park in bus_parks]
     lines.append(f"\nAdvice: {plan.advice}")
 
@@ -620,8 +786,137 @@ Rules:
         **update,
         "transport_results": "\n".join(lines),
         "transport_options": options,
+        "route_legs": [{"group": part_name(number, leg), **leg.model_dump()}
+                       for number, leg in enumerate(legs, start=1)],
+        "origin_place": start_place,
         "bus_parks": bus_parks,
         "llm_calls": state.get("llm_calls", 0) + 2,
+    }
+
+
+# =========================
+# Ride Agent (no LLM)
+# =========================
+
+# A ride inside a town, such as to a bus park: a Google Maps route and the ride apps.
+# The user books the ride in the app, which shows the fare. We never guess it.
+def ride_agent(state: TravelState):
+    update = {
+        "agents_to_run": state["agents_to_run"][1:],
+        "messages": [AIMessage(content="Ride route found.")],
+    }
+    ride_to = state.get("ride_to", "")
+
+    # Step 1: where the ride starts: the place the user named, else where the user is now
+    if state.get("ride_from"):
+        start, start_name = find_on_map(state["ride_from"]), state["ride_from"]
+    else:
+        start, start_name = state["user_place"], "Your location"
+    has_point = start.get("lat") is not None
+    origin = f"{start['lat']},{start['lon']}" if has_point else f"{start_name}, Nepal"
+
+    # Step 2: how far it is, in a straight line, from the map
+    distance, end_map = "", ""
+    if has_point:
+        try:
+            pins = nepal_tool("locate_places", names=[ride_to], lat=start["lat"], lon=start["lon"])
+            end_map = pins["places"][0].get("map", "")
+            km = pins["places"][0]["distance_km"]
+            if km is not None:
+                distance = f"About {km} km in a straight line"
+        except Exception:
+            pass  # no distance. The route link still works.
+
+    # Step 3: the route link and the ride apps
+    try:
+        links = nepal_tool("route_link", start=origin, end=f"{ride_to}, Nepal")
+    except Exception:
+        return {**update, "ride": {}, "ride_results": "Couldn't make the route right now."}
+
+    ride = {"from": start_name, "to": ride_to, "distance": distance,
+            "route": links["route"], "apps": links["ride_apps"],
+            # For the map: where the ride starts, and the pin where it goes
+            "start_point": map_place({**start, "name": start_name}), "end_map": end_map}
+    apps = ", ".join(f"[{name}]({link})" for name, link in ride["apps"].items())
+    lines = [f"Ride from {start_name} to {ride_to}:"]
+    if distance:
+        lines.append(f"- {distance}")
+    lines += [f"- Route: [Google Maps]({ride['route']})",
+              f"- Ride apps: {apps}. Book in the app, which shows the fare.",
+              "- Pathao and inDrive work in bigger cities. In small towns, ask for a local taxi."]
+
+    return {**update, "ride": ride, "ride_results": "\n".join(lines)}
+
+
+# =========================
+# Expense Agent (the LLM calls the expense tracker MCP tools)
+# =========================
+
+EXPENSE_PROMPT = """
+You keep track of what the user spends on this trip, in NPR, with the expense tools.
+Today is {today}.
+
+- add_expense: once for each thing the user paid for.
+- set_budget: when the user gives a budget for the trip.
+- list_expenses: when the user asks what they spent, or before delete_expense to find the id.
+- delete_expense: to remove one expense.
+- Never make up an amount. If the user gives none, or gives another currency, ask for the amount in NPR.
+After using the tools, answer in one or two short sentences.
+"""
+
+
+# The expense tools from the MCP server, without trip_id: the code adds the trip,
+# so the LLM can never read or change another trip's expenses.
+@cache
+def expense_llm():
+    tools = []
+    for tool in expense_tool_list():
+        parameters = json.loads(json.dumps(tool["parameters"]))  # a copy, to change safely
+        parameters["properties"].pop("trip_id", None)
+        parameters["required"] = [name for name in parameters.get("required", []) if name != "trip_id"]
+        tools.append({"type": "function", "function": {
+            "name": tool["name"], "description": tool["description"], "parameters": parameters}})
+    return llm.bind_tools(tools).with_retry(stop_after_attempt=3)
+
+
+def expense_agent(state: TravelState, config):
+    trip_id = config["configurable"]["thread_id"]
+    # Alone, the expense agent writes the answer itself. With other agents, the final agent does.
+    update = {"agents_to_run": state["agents_to_run"][1:],
+              "answered": state.get("turn_agents") == ["expense_agent"]}
+
+    # Step 1: the LLM picks the tools, and the code calls them with this trip's id.
+    # At most 4 rounds, such as list_expenses, then delete_expense, then the answer.
+    messages = [SystemMessage(content=EXPENSE_PROMPT.format(today=date.today())),
+                HumanMessage(content=state["user_message"])]
+    llm_calls = 0
+    try:
+        for _ in range(4):
+            reply = expense_llm().invoke(messages)
+            llm_calls += 1
+            messages.append(reply)
+            if not reply.tool_calls:
+                break
+            for call in reply.tool_calls:
+                try:
+                    result = expense_tool(call["name"], **{**call["args"], "trip_id": trip_id})
+                except Exception as error:
+                    # A wrong tool or argument: the LLM reads the error and can try again
+                    result = {"error": str(error)[:200]}
+                messages.append(ToolMessage(content=json.dumps(result), tool_call_id=call["id"]))
+        answer = reply.content or "Done."
+
+        # Step 2: the latest totals, for the expense card
+        expenses = expense_tool("list_expenses", trip_id=trip_id)
+    except Exception:
+        return {**update, "expenses": {},
+                "messages": [AIMessage(content="The expense tracker is not working right now. Please try again.")]}
+
+    return {
+        **update,
+        "expenses": expenses,
+        "messages": [AIMessage(content=answer)],
+        "llm_calls": state.get("llm_calls", 0) + llm_calls,
     }
 
 
@@ -632,29 +927,42 @@ Rules:
 class Hotel(BaseModel):
     name: str = Field(description="Hotel, lodge or guesthouse name")
     area: str = Field(description="Village or area, such as Lakeside or Rara, 50 m from the lake")
+    about: str = Field(description="One short line on what the results say about it, such as simple rooms near the bus park. Empty if they say nothing")
     price: str = Field(description="Price per night written in the results, such as NPR 2,500. Empty if not written")
     phone: str = Field(description="Phone number written in the results. Empty if not written")
     source: int = Field(description="Number of the search result this hotel comes from")
 
 
 class HotelList(BaseModel):
-    hotels: list[Hotel] = Field(description="Up to 6 places to stay at the destination")
+    hotels: list[Hotel] = Field(description="Up to 4 places to stay in each town")
     advice: str = Field(description="One short line, such as which area to stay in or booking tips")
 
 
 hotel_llm = llm.with_structured_output(HotelList, method="json_schema", strict=True).with_retry(stop_after_attempt=3)
 
 
-# How far a place on the map is: from the user for "near me", else from the destination's centre
-def distance_text(state: TravelState, km: float | None):
+# Saves the results of the hotel or places agent. "Near me" results go to their own fields,
+# so a question on the road never changes the trip plan's hotels and places.
+def save_results(state: TravelState, kind: str, options: list, text: str):
+    if state.get("near_user"):
+        return {f"nearby_{kind}": options,
+                "nearby_results": f"{state.get('nearby_results', '')}\n\n{text}".strip()}
+    if kind == "hotels":
+        return {"hotel_options": options, "hotel_results": text}
+    return {"places_options": options, "places_results": text}
+
+
+# How far a place on the map is: from the user for "near me", else from the town it is in
+def distance_text(state: TravelState, km: float | None, town: str):
     if km is None:
         return ""
-    return f"{km} km from you" if state.get("near_user") else f"{km} km from the centre"
+    return f"{km} km from you" if state.get("near_user") else f"{km} km from {town}"
 
 
-# Real hotels near a point, from the map. Free, and each has an exact map pin.
+# Real hotels near a town, from the map. Free, and each has an exact map pin.
 # Hotels the web search already found are skipped.
 def map_hotels(state: TravelState, place: dict, known: list):
+    town = town_name(place)
     if place.get("lat") is None:
         return []
     try:
@@ -670,11 +978,13 @@ def map_hotels(state: TravelState, place: dict, known: list):
         website = map_hotel.get("website") or ""
         hotels.append({
             "name": map_hotel["name"],
-            "area": distance_text(state, map_hotel["distance_km"]),
+            "area": distance_text(state, map_hotel["distance_km"], town),
+            "about": "",
             "price": "",
             "phone": map_hotel.get("phone") or "",
             "link": website if website.startswith(("https://", "http://")) else "",
             "map": map_hotel["map"],
+            "town": town,
         })
     return hotels
 
@@ -684,15 +994,21 @@ def hotel_agent(state: TravelState):
         "agents_to_run": state["agents_to_run"][1:],
         "messages": [AIMessage(content="Hotel information fetched.")],
     }
-    place = search_place(state)
+    # Every town where the traveller sleeps, such as Dharan on the way, then the destination
+    towns = stay_places(state)
+    names = [town_name(place) for place in towns]
 
-    # Step 1: search the web, for prices and booking pages.
-    # The destination comes first, so the search finds hotels there and not in the starting city.
-    query = f"Best hotels and guesthouses in {place['full_name']} for this trip: {state['user_query']}"
-    try:
-        results = tavily_results(query[:390])
-    except Exception:
-        results = []
+    # Step 1: search the web in each town, for prices and booking pages.
+    # Each result remembers its town, so each hotel is shown under the town it was found for.
+    results = []
+    for place in towns:
+        query = f"Best hotels and guesthouses in {place.get('full_name') or place['name']}"
+        if place is towns[-1]:
+            query += f" for this trip: {state['user_query']}"
+        try:
+            results += [{**result, "town": town_name(place)} for result in tavily_results(query[:390])]
+        except Exception:
+            pass  # no web results for this town. The map below may still have hotels.
 
     # Step 2: the LLM turns the messy page text into a clean list.
     # It names the number of its source, never a link, so it can't make one up.
@@ -701,53 +1017,62 @@ def hotel_agent(state: TravelState):
         hotels = hotel_llm.invoke([
             SystemMessage(content="You are an expert on hotels and guesthouses in Nepal."),
             HumanMessage(content=f"""
-Destination: {place['name']}
+Towns: {', '.join(names)}
 Trip request: {state['user_query']}
 
 Search results:
 {numbered(results)}
 
-List the places to stay at the destination.
+List the places to stay in each town.
 
 Rules:
 - Use only hotels named in the search results. Never make up hotels, prices or phone numbers.
 - Never guess a price. If the results do not give one, leave price empty.
-- Only hotels at the destination. Ignore hotels in other cities.
+- Only hotels in the town the result was searched for. Ignore hotels in other places.
 - source is the number in [ ] of the result the hotel comes from.
 """)
         ])
         advice = hotels.advice
         update["llm_calls"] = state.get("llm_calls", 0) + 1
 
-        # Turn each source number into its real link. A made-up number is dropped.
-        options = [
-            {**hotel.model_dump(exclude={"source"}), "link": results[hotel.source - 1]["url"], "map": ""}
-            for hotel in hotels.hotels
-            if 1 <= hotel.source <= len(results)
-        ][:4]
+        # Turn each source number into its real link and town. A made-up number is dropped.
+        for hotel in hotels.hotels:
+            if not 1 <= hotel.source <= len(results):
+                continue
+            result = results[hotel.source - 1]
+            if sum(kept["town"] == result["town"] for kept in options) == 4:
+                continue  # 4 from the web in each town are enough
+            options.append({**hotel.model_dump(exclude={"source"}), "link": result["url"], "map": "", "town": result["town"]})
 
-    # Step 3: add real hotels from the map, up to 6 in all
-    options += map_hotels(state, place, options)[:6 - len(options)]
+    # Step 3: add real hotels from the map, up to 5 in each town
+    for place in towns:
+        in_town = [hotel for hotel in options if hotel["town"] == town_name(place)]
+        options += map_hotels(state, place, options)[:5 - len(in_town)]
+    options.sort(key=lambda hotel: names.index(hotel["town"]))  # in the order of the trip
 
     if not options and not results:
-        return {**update, "hotel_options": [], "hotel_results": "Couldn't search hotels right now."}
+        return {**update, **save_results(state, "hotels", [], "Couldn't search hotels right now.")}
 
-    # Step 4: a tidy report, one line for each hotel
-    lines = [f"Places to stay in {place['name']}:"]
-    for hotel in options:
-        details = [hotel["area"], hotel["price"] or "price not listed", hotel["phone"] and f"phone {hotel['phone']}"]
-        if hotel["link"]:
-            site = urlparse(hotel["link"]).netloc.removeprefix("www.")
-            where = f"source: [{site}]({hotel['link']})"
-        else:
-            where = f"[on the map]({hotel['map']})"
-        lines.append(f"- {hotel['name']}, {', '.join(detail for detail in details if detail)} ({where})")
-    if not options:
-        lines.append("- No hotels found.")
+    # Step 4: a tidy report, one line for each hotel, town by town
+    lines = []
+    for town in names:
+        lines.append(f"Places to stay in {town}:")
+        in_town = [hotel for hotel in options if hotel["town"] == town]
+        for hotel in in_town:
+            details = [hotel["area"], hotel["about"], hotel["price"] or "price not listed",
+                       hotel["phone"] and f"phone {hotel['phone']}"]
+            if hotel["link"]:
+                site = urlparse(hotel["link"]).netloc.removeprefix("www.")
+                where = f"source: [{site}]({hotel['link']})"
+            else:
+                where = f"[on the map]({hotel['map']})"
+            lines.append(f"- {hotel['name']}, {', '.join(detail for detail in details if detail)} ({where})")
+        if not in_town:
+            lines.append("- No hotels found.")
     if advice:
         lines.append(f"\nAdvice: {advice}")
 
-    return {**update, "hotel_results": "\n".join(lines), "hotel_options": options}
+    return {**update, **save_results(state, "hotels", options, "\n".join(lines))}
 
 
 # =========================
@@ -762,7 +1087,7 @@ class Place(BaseModel):
 
 
 class PlaceList(BaseModel):
-    places: list[Place] = Field(description="Up to 6 places to visit, the best first")
+    places: list[Place] = Field(description="Up to 6 places to visit at the destination and 3 in each other town, the best first")
     advice: str = Field(description="One short line, such as the best time of day to visit")
 
 
@@ -774,68 +1099,92 @@ def places_agent(state: TravelState):
         "agents_to_run": state["agents_to_run"][1:],
         "messages": [AIMessage(content="Places to visit found.")],
     }
-    place = search_place(state)
+    # The destination, and the towns where the traveller stops for the night on the way
+    towns = stay_places(state)
+    names = [town_name(place) for place in towns]
 
-    # Step 1: search the web for places to visit
-    try:
-        results = tavily_results(f"Top places to visit and things to do in {place['full_name']}")
-    except Exception:
-        return {**update, "places_options": [], "places_results": "Couldn't search places to visit right now."}
+    # Step 1: search the web for places to visit in each town. Each result remembers its town.
+    results = []
+    for place in towns:
+        try:
+            found = tavily_results(f"Top places to visit and things to do in {place.get('full_name') or place['name']}")
+            results += [{**result, "town": town_name(place)} for result in found]
+        except Exception:
+            pass
+    if not results:
+        return {**update, **save_results(state, "places", [], "Couldn't search places to visit right now.")}
 
     # Step 2: the LLM lists the places. It names its source by number, so it can't make up a link.
     found = places_llm.invoke([
         SystemMessage(content="You are an expert local guide in Nepal."),
         HumanMessage(content=f"""
-Destination: {place['name']}
+Destination: {names[-1]}
+Towns on the way: {', '.join(names[:-1]) or 'none'}
 Trip request: {state['user_query']}
 
 Search results:
 {numbered(results)}
 
-List the best places to visit and things to do at the destination.
+List the best places to visit and things to do in each town.
 
 Rules:
 - Use only places named in the search results. Never make up places or prices.
 - Never guess an entry fee. If the results do not give one, leave fee empty.
-- Only places at the destination, or a short trip from it.
+- Only places in the town the result was searched for, or a short trip from it.
+- List each place once. The same place under another name counts once,
+  such as Pathivara Temple and Pathibhara Devi Temple.
+- A whole district or region is not a place to visit.
 - source is the number in [ ] of the result the place comes from.
 """)
     ])
-    options = [
-        {**spot.model_dump(exclude={"source"}), "link": results[spot.source - 1]["url"]}
-        for spot in found.places
-        if 1 <= spot.source <= len(results)
-    ][:6]
 
-    # Step 3: find each place on the map, for its distance and an exact map pin
-    located = {}
-    if options and place.get("lat") is not None:
-        try:
-            names = [spot["name"] for spot in options]
-            pins = nepal_tool("locate_places", names=names, lat=place["lat"], lon=place["lon"])
-            located = {pin["name"]: pin for pin in pins.get("places", [])}
-        except Exception:
-            pass  # no map: each place still gets a map search link below
-    for spot in options:
-        pin = located.get(spot["name"], {})
-        spot["distance"] = distance_text(state, pin.get("distance_km"))
-        spot["map"] = pin.get("map") or (
-            f"https://www.google.com/maps/search/?api=1&query={quote_plus(spot['name'] + ', Nepal')}")
+    # The town of each place is the town its source was searched for.
+    # A made-up source number, or a place listed twice, is dropped.
+    options = []
+    for spot in found.places:
+        if not 1 <= spot.source <= len(results):
+            continue
+        result = results[spot.source - 1]
+        limit = 6 if result["town"] == names[-1] else 3
+        already = any(kept["name"].lower() == spot.name.lower() for kept in options)
+        if already or sum(kept["town"] == result["town"] for kept in options) == limit:
+            continue
+        options.append({**spot.model_dump(exclude={"source"}), "link": result["url"], "town": result["town"]})
+    options.sort(key=lambda spot: names.index(spot["town"]))  # in the order of the trip
 
-    # Step 4: a short report for the itinerary and final agents
-    lines = [f"Places to visit in {place['name']}:"]
-    for spot in options:
-        details = [spot["distance"], spot["about"], spot["fee"] and f"entry {spot['fee']}"]
-        site = urlparse(spot["link"]).netloc.removeprefix("www.")
-        lines.append(f"- {spot['name']}: {', '.join(detail for detail in details if detail)} (source: [{site}]({spot['link']}))")
-    if not options:
-        lines.append("- No places found in the search results.")
+    # Step 3: find each place on the map near its town, for its distance and an exact map pin
+    for place in towns:
+        in_town = [spot for spot in options if spot["town"] == town_name(place)]
+        located = {}
+        if in_town and place.get("lat") is not None:
+            try:
+                pins = nepal_tool("locate_places", names=[spot["name"] for spot in in_town],
+                                  lat=place["lat"], lon=place["lon"])
+                located = {pin["name"]: pin for pin in pins.get("places", [])}
+            except Exception:
+                pass  # no map: each place still gets a map search link below
+        for spot in in_town:
+            pin = located.get(spot["name"], {})
+            spot["distance"] = distance_text(state, pin.get("distance_km"), spot["town"])
+            spot["map"] = pin.get("map") or (
+                f"https://www.google.com/maps/search/?api=1&query={quote_plus(spot['name'] + ', Nepal')}")
+
+    # Step 4: a short report for the itinerary and final agents, town by town
+    lines = []
+    for town in names:
+        lines.append(f"Places to visit in {town}:")
+        in_town = [spot for spot in options if spot["town"] == town]
+        for spot in in_town:
+            details = [spot["distance"], spot["about"], spot["fee"] and f"entry {spot['fee']}"]
+            site = urlparse(spot["link"]).netloc.removeprefix("www.")
+            lines.append(f"- {spot['name']}: {', '.join(detail for detail in details if detail)} (source: [{site}]({spot['link']}))")
+        if not in_town:
+            lines.append("- No places found in the search results.")
     lines.append(f"\nAdvice: {found.advice}")
 
     return {
         **update,
-        "places_results": "\n".join(lines),
-        "places_options": options,
+        **save_results(state, "places", options, "\n".join(lines)),
         "llm_calls": state.get("llm_calls", 0) + 1,
     }
 
@@ -847,10 +1196,22 @@ Rules:
 def weather_agent(state: TravelState):
     # The map position, because a name like "Rara" also matches places in other countries
     place = search_place(state)
-    weather_results = get_weather(place["name"], place.get("lat"), place.get("lon"))
+    where = {"city": place["name"], "lat": place.get("lat"), "lon": place.get("lon")}
+    try:
+        current = nepal_tool("get_current_weather", **where)
+        forecast = nepal_tool("get_forecast", **where)
+    except Exception:
+        current, forecast = {"error": "The weather service is not working right now"}, {}
+
+    # The forecast for the weather cards: one entry for each day
+    weather_days = [
+        {"date": day["date"], "low": round(day["low_c"]), "high": round(day["high_c"]), "sky": day["weather"]}
+        for day in forecast.get("forecast", [])
+    ]
 
     return {
-        "weather_results": weather_results,
+        "weather_results": json.dumps(current) + "\n" + json.dumps(forecast),
+        "weather_days": weather_days,
         "agents_to_run": state["agents_to_run"][1:],
         "messages": [
             AIMessage(content="Weather information fetched.")
@@ -960,9 +1321,32 @@ Ways to save:
 # Itinerary Agent
 # =========================
 
+class PlanDay(BaseModel):
+    title: str = Field(description="Short title of the day, such as Bharatpur to Dharan or Pathivara Temple hike")
+    parts: list[int] = Field(description="Numbers of the parts of the journey travelled this day. Empty if none")
+    places: list[str] = Field(description="Places to visit this day, names copied exactly from the places to visit. Empty if none")
+    sleep_in: str = Field(description="Town where the traveller sleeps this night. Empty on the last day if going home")
+    activities: list[str] = Field(description="2 to 5 short lines, from morning to night")
+
+
+class DayPlan(BaseModel):
+    days: list[PlanDay] = Field(description="One entry for each day of the trip, in order")
+    tips: list[str] = Field(description="Up to 3 short practical tips, such as what to pack. No prices")
+
+
+day_plan_llm = llm.with_structured_output(DayPlan, method="json_schema", strict=True).with_retry(stop_after_attempt=3)
+
+
 def itinerary_agent(state: TravelState):
+    legs = state.get("route_legs") or []
+    places = state.get("places_options") or []
+    stay_towns = list(dict.fromkeys(hotel["town"] for hotel in state.get("hotel_options") or [] if hotel.get("town")))
+    parts = "\n".join(
+        f"{number}. {leg['start']} to {leg['end']} by {'local bus or taxi' if leg.get('local') else leg['mode']}"
+        for number, leg in enumerate(legs, start=1))
+
     prompt = f"""
-Create a complete travel itinerary.
+Create a day-by-day travel plan.
 
 User Query:
 {state['user_query']}
@@ -970,11 +1354,16 @@ User Query:
 Latest message from the user:
 {state['user_message']}
 
-Current itinerary (empty for a new trip):
+Current plan (empty for a new trip):
 {state['itinerary']}
+
+Parts of the journey:
+{parts or 'none'}
 
 Transport Results:
 {state['transport_results']}
+
+Towns with hotels: {', '.join(stay_towns) or 'none'}
 
 Hotel Results:
 {state['hotel_results']}
@@ -988,33 +1377,64 @@ Weather in {state['destination']} (today is {date.today()}):
 Budget Report:
 {state['budget_results']}
 
-Make the itinerary practical, budget-aware, and easy to follow.
-Write each day as a bold title with bullet points below it. Do not use a table.
+For each day:
+- parts: the numbers of the parts of the journey travelled that day. A long bus often fills the whole day.
+- places: the places to visit that day, with names copied exactly from Places to Visit.
+- sleep_in: the town where the traveller sleeps that night. Use a town with hotels when it fits,
+  written exactly as above. Empty on the last day if the traveller goes home.
+- activities: 2 to 5 short, practical lines, from morning to night.
 
 Important:
-- If there is a current itinerary, change only what the latest message asks for and keep the rest.
-- If hotel, places, weather or budget results are empty, do not write about them.
-- For sightseeing, use the places to visit above. Never make up places, such as a temple or museum that is not there.
-- Follow the budget report. If the trip is over budget, choose cheaper hotels, food and activities.
-- Write prices in the budget report's currency. Do not add up your own total.
-- Only write prices that appear in the results above. Never guess a price.
-- Only suggest hotels in the cities of this trip. Ignore hotel results from other cities.
-- Only mention bus, jeep or flight companies, times and prices that appear in the transport results.
-- Follow the parts of the journey in the transport results, such as bus to Pokhara, then jeep.
+- If there is a current plan, change only what the latest message asks for and keep the rest.
+- Never make up places, hotels, bus companies or times. Use only the results above.
+- Never write a price, fare or cost. The page shows the prices found online next to each option.
+- If the budget report says the trip is over budget, choose cheaper hotels and activities.
 - Plan activities to suit the weather, such as indoor places on rainy days.
 - The forecast covers only the next 5 days. For later or unknown dates, use the typical weather for that season and say it is an estimate.
 """
 
-    response = llm.invoke([
-        SystemMessage(content="You are an expert travel planner."),
+    plan = day_plan_llm.invoke([
+        SystemMessage(content="You are an expert travel planner for Nepal."),
         HumanMessage(content=prompt)
     ])
 
+    # Python checks the plan against the real results: a part number that does not exist,
+    # or a place that was not found, is dropped. The page then shows each day's real options.
+    place_names = {spot["name"].lower(): spot["name"] for spot in places}
+    town_names = {town.lower(): town for town in stay_towns}  # "dharan" is written "Dharan", like its hotels
+    plan_days = []
+    for number, day in enumerate(plan.days, start=1):
+        plan_days.append({
+            "day": number,
+            "title": day.title,
+            "groups": [legs[part - 1]["group"] for part in dict.fromkeys(day.parts) if 1 <= part <= len(legs)],
+            "places": [place_names[name.lower()] for name in dict.fromkeys(day.places) if name.lower() in place_names],
+            "sleep_in": town_names.get(day.sleep_in.strip().lower(), day.sleep_in.strip()),
+            "activities": day.activities,
+        })
+
+    # The same plan as text, for the final answer and for changing the plan later
+    lines = []
+    for day in plan_days:
+        lines.append(f"**Day {day['day']}: {day['title']}**")
+        lines += [f"- Travel: {group}" for group in day["groups"]]
+        if day["places"]:
+            lines.append(f"- Visit: {', '.join(day['places'])}")
+        lines += [f"- {activity}" for activity in day["activities"]]
+        if day["sleep_in"]:
+            lines.append(f"- Sleep in {day['sleep_in']}")
+        lines.append("")
+    if plan.tips:
+        lines.append("**Tips**")
+        lines += [f"- {tip}" for tip in plan.tips]
+
     return {
-        "itinerary": response.content,
+        "itinerary": "\n".join(lines).strip(),
+        "plan_days": plan_days,
+        "plan_tips": plan.tips[:3],
         "new_plan": True,
         "agents_to_run": state["agents_to_run"][1:],
-        "messages": [response],
+        "messages": [AIMessage(content="Day plan created.")],
         "llm_calls": state.get("llm_calls", 0) + 1
     }
 
@@ -1035,7 +1455,8 @@ Format the final answer beautifully using these sections:
 7. Estimated Budget
 8. Final Recommendations
 
-Write the Day-by-Day Itinerary as bullet points, never as a table.
+Never use a table anywhere: the chat is narrow. Use headings and short bullet lists.
+Write the Day-by-Day Itinerary as bullet points.
 Give each day a bold title, then one short, friendly sentence per bullet, in order from morning to night.
 Follow this style:
 
@@ -1062,7 +1483,8 @@ Important:
 
 SHORT_ANSWER_FORMAT = """
 Answer only the latest message, in a short and friendly way.
-Do not write a full trip plan.
+Do not write a full trip plan. Never use a table: the chat is narrow. Use short bullet lists.
+For a question about places or hotels near the user, use the results near the user now.
 If there is a budget report, copy its numbers and status without changing them.
 If there is no budget report, do not write a budget.
 For travel, explain each part of the journey in order. List each option with its time,
@@ -1092,11 +1514,17 @@ Latest message from the user:
 Transport:
 {state['transport_results']}
 
+Ride:
+{state.get('ride_results', '')}
+
 Hotels:
 {state['hotel_results']}
 
 Places to visit:
 {state.get('places_results', '')}
+
+Near the user now:
+{state.get('nearby_results', '')}
 
 Weather in {state['destination']} (today is {date.today()}):
 {state['weather_results']}
@@ -1130,6 +1558,8 @@ graph = StateGraph(TravelState)
 
 graph.add_node("supervisor_agent", supervisor_agent)
 graph.add_node("transport_agent", transport_agent)
+graph.add_node("ride_agent", ride_agent)
+graph.add_node("expense_agent", expense_agent)
 graph.add_node("hotel_agent", hotel_agent)
 graph.add_node("places_agent", places_agent)
 graph.add_node("weather_agent", weather_agent)
@@ -1171,6 +1601,8 @@ travel_graph = graph.compile(checkpointer=checkpointer)
 STEP_LABELS = {
     "supervisor_agent": "Supervisor is reading your message",
     "transport_agent": "Transport agent is searching buses and flights",
+    "ride_agent": "Ride agent is finding the route",
+    "expense_agent": "Expense agent is updating your spending",
     "hotel_agent": "Hotel agent is searching places to stay",
     "places_agent": "Places agent is finding things to see and do",
     "weather_agent": "Weather agent is checking the forecast",
@@ -1188,6 +1620,21 @@ def link_label(link: str):
 
 
 # One card for each bus, jeep, flight and hotel found in this turn
+# The map tools put the position in each map link, such as ...query=27.68,84.43.
+# Gives {"lat", "lon"} for the trip map, or {} for a link without a position.
+def map_point(link):
+    match = re.search(r"query=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)", link or "")
+    return {"lat": float(match[1]), "lon": float(match[2])} if match else {}
+
+
+# A place for the trip map: {"name", "lat", "lon"}, or None if it is not on the map
+def map_place(place):
+    place = place or {}
+    if place.get("lat") is None:
+        return None
+    return {"name": place.get("name", ""), "lat": place["lat"], "lon": place["lon"]}
+
+
 def make_cards(result):
     ran = result.get("turn_agents") or []
     cards = []
@@ -1207,39 +1654,66 @@ def make_cards(result):
             })
 
         for park in result.get("bus_parks") or []:
+            # Google Maps finds the route from where the user is when it opens
+            where = quote_plus(f"{park['name']}, {park['town']}, Nepal")
             cards.append({
                 "kind": "buspark",
-                "group": f"Where buses leave in {park['town']}",
+                "group": f"Where buses to {park['to']} leave in {park['town']}",
                 "title": park["name"],
                 "details": park["distance"],
                 "price": None,  # no price line on this card
-                "link": "",
-                "link_label": "",
+                "link": f"https://www.google.com/maps/dir/?api=1&destination={where}",
+                "link_label": "Route",
                 "phone": "",
                 "map": park["map"],
+                **map_point(park["map"]),
             })
 
+    ride = result.get("ride") or {}
+    if "ride_agent" in ran and ride:
+        cards.append({
+            "kind": "ride",
+            "group": "Ride",
+            "title": f"{ride['from']} to {ride['to']}",
+            "details": ride["distance"],
+            "price": None,  # the ride app shows the fare
+            "link": ride["route"],
+            "link_label": "Route",
+            "phone": "",
+            "map": ride.get("end_map", ""),
+            "apps": [{"label": name, "link": link} for name, link in ride["apps"].items()],
+            "on_the_go": True,  # shown in the On the go tab, apart from the trip plan
+            **map_point(ride.get("end_map")),
+        })
+
+    # Hotels and places near the user are "on the go": the page shows them apart from the plan
+    near = bool(result.get("near_user"))
     if "hotel_agent" in ran:
-        for hotel in result.get("hotel_options") or []:
+        for hotel in result.get("nearby_hotels" if near else "hotel_options") or []:
             search = quote_plus(f"{hotel['name']}, {hotel['area']}, Nepal")
             cards.append({
                 "kind": "hotel",
-                "group": "Places to stay",
+                "group": "Hotels near you" if near else f"Stay in {hotel['town']}",
+                "on_the_go": near,
+                "town": hotel["town"],
                 "title": hotel["name"],
-                "details": hotel["area"],
+                "details": " · ".join(detail for detail in [hotel["area"], hotel["about"]] if detail),
                 "price": hotel["price"] if "night" in hotel["price"] else hotel["price"] and f"{hotel['price']} a night",
                 "link": hotel["link"],
                 "link_label": hotel["link"] and link_label(hotel["link"]),
                 "phone": hotel["phone"],
                 # Hotels from the map have an exact pin. The others get a map search.
                 "map": hotel.get("map") or f"https://www.google.com/maps/search/?api=1&query={search}",
+                **map_point(hotel.get("map")),
             })
 
     if "places_agent" in ran:
-        for spot in result.get("places_options") or []:
+        for spot in result.get("nearby_places" if near else "places_options") or []:
             cards.append({
                 "kind": "place",
-                "group": "Places to visit",
+                "group": "Places near you" if near else f"Places in {spot['town']}",
+                "on_the_go": near,
+                "town": spot["town"],
                 "title": spot["name"],
                 "details": " · ".join(detail for detail in [spot["distance"], spot["about"]] if detail),
                 "price": spot["fee"] and f"Entry {spot['fee']}",
@@ -1247,12 +1721,23 @@ def make_cards(result):
                 "link_label": link_label(spot["link"]),
                 "phone": "",
                 "map": spot["map"],
+                **map_point(spot["map"]),
             })
 
     return cards
 
 
+# Where the user is, for a ride or a "near me" question: the ride's start, or the shared location
+def user_point(result, ran):
+    if "ride_agent" in ran and result.get("ride"):
+        return result["ride"].get("start_point")
+    if result.get("near_user"):
+        return map_place({**(result.get("user_place") or {}), "name": "You are here"})
+    return None
+
+
 def make_response(result, thread_id):
+    ran = result.get("turn_agents") or []
     return {
         "type": "answer",
         "thread_id": thread_id,
@@ -1265,6 +1750,22 @@ def make_response(result, thread_id):
         "budget_results": result["budget_results"],
         "itinerary": result["itinerary"],
         "cards": make_cards(result),
+        # For the trip board: its title, route timeline, map and weather cards.
+        # Parts the agents did not work on in this message are left empty, so the page keeps the old ones.
+        "origin": result.get("origin", ""),
+        "destination": result.get("destination", ""),
+        "travel_by": result.get("travel_by", ""),
+        "route_legs": result.get("route_legs", []) if "transport_agent" in ran else [],
+        "origin_point": map_place(result.get("origin_place")),
+        "destination_point": map_place(result.get("destination_place")),
+        "weather_days": result.get("weather_days", []) if "weather_agent" in ran else [],
+        # "You are here" on the map, for a ride or a "near me" question
+        "user_point": user_point(result, ran),
+        # The day plan: each day's parts of the journey, places and town to sleep in
+        "plan_days": result.get("plan_days", []) if "itinerary_agent" in ran else [],
+        "plan_tips": result.get("plan_tips", []) if "itinerary_agent" in ran else [],
+        # The expense card, only when the expense agent worked on this message
+        "expenses": result.get("expenses") if "expense_agent" in result.get("turn_agents", []) else None,
         "needs_location": result.get("needs_location", False),
         "choices": result.get("choices", []),
         "llm_calls": result["llm_calls"],
@@ -1330,6 +1831,7 @@ def run_travel_agent(user_input: str, thread_id: str | None = None,
         "ask_user": "",
         "needs_location": False,
         "choices": [],
+        "answered": False,
         "near_user": False,
         "turn_agents": [],
         "new_plan": False,

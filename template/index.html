@@ -2,78 +2,188 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Trip Planner</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Yatra · Nepal Travel Guide</title>
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Leaflet draws the map with free OpenStreetMap tiles, no key needed -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <!-- "?v=": raise the number after editing CSS or JS, so browsers load the new file -->
-  <link rel="stylesheet" href="../static/style.css?v=10">
+  <link rel="stylesheet" href="../static/style.css?v=17">
 </head>
-<body>
+<body data-view="home" data-mobile-panel="chat">
 
-  <header class="topbar">
-    <span class="brand">Trip Planner</span>
-    <div class="topbar-buttons">
-      <button id="location-button" class="top-button" type="button" popovertarget="location">Location</button>
-      <button id="my-trips" class="top-button" type="button" popovertarget="trips">My trips</button>
-      <button id="new-trip" class="top-button" type="button">New trip</button>
-    </div>
+  <!-- Small line icons, used with <svg><use href="#icon-bus"></use></svg> -->
+  <svg class="icon-sprite" aria-hidden="true">
+    <symbol id="icon-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></symbol>
+    <symbol id="icon-bus" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="14" rx="2"/><path d="M4 11h16M8 17v3M16 17v3"/><circle cx="8" cy="14" r=".6"/><circle cx="16" cy="14" r=".6"/></symbol>
+    <symbol id="icon-car" viewBox="0 0 24 24"><path d="M5 16V11l2-5h10l2 5v5M5 16h14M5 16v2M19 16v2M5 11h14"/><circle cx="8" cy="13.5" r=".6"/><circle cx="16" cy="13.5" r=".6"/></symbol>
+    <symbol id="icon-bed" viewBox="0 0 24 24"><path d="M3 18V7M3 14h18v4M21 14v-3a3 3 0 0 0-3-3h-7v6"/><circle cx="7" cy="11" r="1.5"/></symbol>
+    <symbol id="icon-pin" viewBox="0 0 24 24"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/></symbol>
+    <symbol id="icon-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/></symbol>
+    <symbol id="icon-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/></symbol>
+    <symbol id="icon-calendar" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></symbol>
+    <symbol id="icon-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+    <symbol id="icon-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"/></symbol>
+    <symbol id="icon-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="7"/></symbol>
+    <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+    <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="icon-rain" viewBox="0 0 24 24"><path d="M7 15a4 4 0 0 1-.5-8A6 6 0 0 1 18 6a4.5 4.5 0 0 1-.5 9z"/><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/></symbol>
+    <symbol id="icon-snow" viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/></symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+    <symbol id="icon-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></symbol>
+    <symbol id="icon-phone" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></symbol>
+  </svg>
+
+  <!-- Thin stripe in the five prayer flag colours -->
+  <div class="flag-stripe" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+
+  <header class="site-header">
+    <button class="brand" type="button" data-go="home" aria-label="Yatra home">
+      <img class="brand-logo" src="../static/logo.png" alt="Yatra" width="257" height="120">
+      <span class="brand-tag">Nepal Travel Guide</span>
+    </button>
+    <nav class="site-nav" aria-label="Main">
+      <button type="button" data-go="home">Explore</button>
+      <button type="button" data-go="trips">My trips</button>
+      <button type="button" class="location-button" id="header-location">
+        <svg class="icon"><use href="#icon-locate"></use></svg>
+        <span>Share location</span>
+      </button>
+    </nav>
   </header>
 
-  <!-- Saved trips. "popover" shows it above the page. Escape or a click outside closes it. -->
-  <div id="trips" class="trips" popover>
-    <h2>My trips</h2>
-    <p class="trips-note">Saved in this browser only.</p>
-    <p id="no-trips" class="trips-note">No saved trips yet.</p>
-    <ul id="trip-list" class="trip-list"></ul>
-  </div>
+  <!-- ==================== HOME ==================== -->
+  <main id="home-view" class="view">
+    <section class="hero">
+      <img class="hero-photo" alt="Buddhist stupa with prayer flags in front of snowy Himalayan peaks"
+           src="https://images.unsplash.com/photo-1544735716-392fe2489ffa?w=2000&q=80&auto=format&fit=crop">
+      <div class="hero-shade"></div>
+      <div class="hero-text">
+        <p class="eyebrow">Your local guide for all 77 districts</p>
+        <h1>Where in Nepal do you want to go?</h1>
+        <p class="hero-lead">Buses, jeeps and flights, hotels, places and weather. Your team of guides finds real options and links you to the people who run them.</p>
+      </div>
 
-  <!-- Where the user lives and where they are now, so the agents know the starting place -->
-  <div id="location" class="trips" popover>
-    <h2>Your location</h2>
-    <label class="field" for="home-city">Your home city</label>
-    <input id="home-city" class="field-input" type="text" maxlength="60" placeholder="For example Bharatpur">
-    <label class="check">
-      <input id="use-location" type="checkbox"> Use my current location
-    </label>
-    <p id="location-note" class="trips-note">Sent with each message, rounded to about 100 m.</p>
-  </div>
+      <form class="ask-card" id="home-form">
+        <label class="visually-hidden" for="home-question">Ask your guide</label>
+        <div class="ask-row">
+          <svg class="icon ask-icon"><use href="#icon-compass"></use></svg>
+          <input id="home-question" type="text" autocomplete="off" maxlength="350"
+                 placeholder="From Chitwan to Tilicho Lake, 6 days…">
+          <button class="primary-button" type="submit">
+            <span>Ask your guide</span>
+            <svg class="icon"><use href="#icon-arrow"></use></svg>
+          </button>
+        </div>
+        <div class="quick-starts" id="quick-starts"></div>
+        <button class="continue-button" type="button" id="continue-trip" hidden></button>
+      </form>
+    </section>
 
-  <main class="chat">
+    <section class="section destinations">
+      <div class="section-head">
+        <p class="eyebrow">Popular in Nepal</p>
+        <h2>Pick a place, we plan the way</h2>
+      </div>
+      <div class="destination-grid" id="destination-grid"></div>
+    </section>
 
-    <!-- Shown until the first message -->
-    <section id="welcome" class="welcome">
-      <h1>Your personal travel agent</h1>
-      <p>Tell me about your trip in Nepal. I'll check hotels, weather and your budget, then plan each day. Keep chatting to change anything.</p>
+    <section class="section guides">
+      <div class="section-head">
+        <p class="eyebrow">How it works</p>
+        <h2>Your team of local guides</h2>
+        <p class="section-lead">Each question goes only to the guides it needs. You see every guide at work, and every option links to its source.</p>
+      </div>
+      <ol class="guide-list" id="guide-list"></ol>
+    </section>
 
-      <div class="examples">
-        <button class="example" type="button">Plan a 4 day trip to Pokhara under 30000 rupees</button>
-        <button class="example" type="button">Best hotels in Pokhara near the lake</button>
-        <button class="example" type="button">What food should I try in Kathmandu?</button>
+    <section class="section promises">
+      <div class="promise">
+        <svg class="icon"><use href="#icon-link"></use></svg>
+        <h3>Real operators, real links</h3>
+        <p>Bus counters, booking sites and hotels come from search and maps, never made up.</p>
+      </div>
+      <div class="promise">
+        <svg class="icon"><use href="#icon-shield"></use></svg>
+        <h3>We never take your money</h3>
+        <p>You book directly with the operator. No hidden fees, no payment on this site.</p>
+      </div>
+      <div class="promise">
+        <svg class="icon"><use href="#icon-locate"></use></svg>
+        <h3>Location only when you share it</h3>
+        <p>"Near me" answers use your location once, only after you tap the button.</p>
       </div>
     </section>
 
-    <!-- The conversation. script.js adds the messages here -->
-    <div id="messages" class="messages" role="log" aria-live="polite"></div>
-
+    <footer class="site-footer">
+      <p class="footer-brand">Yatra · Nepal Travel Guide</p>
+      <p class="credits" id="photo-credits"></p>
+      <p class="credits">Map data © OpenStreetMap contributors.</p>
+    </footer>
   </main>
 
-  <!-- The chat box, always at the bottom of the screen -->
-  <footer class="composer-bar">
-    <form id="chat-form" class="composer">
-      <label for="message" class="visually-hidden">Your message</label>
-      <textarea id="message" rows="1" maxlength="350" required
-        placeholder="Where do you want to go?"></textarea>
-      <button id="send" class="send" type="submit" aria-label="Send">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20.5 21 12 3 3.5v6.6L15 12 3 13.9z" /></svg>
-      </button>
-    </form>
-  </footer>
+  <!-- ==================== TRIP ==================== -->
+  <main id="trip-view" class="view" hidden>
+    <aside class="chat-panel" aria-label="Conversation with your guide">
+      <div class="chat-head">
+        <h2>Your guide</h2>
+        <button class="ghost-button" type="button" id="new-trip">New trip</button>
+      </div>
+      <div class="messages" id="messages" aria-live="polite"></div>
+      <form class="chat-form" id="chat-form">
+        <label class="visually-hidden" for="chat-input">Message your guide</label>
+        <input id="chat-input" type="text" autocomplete="off" maxlength="350" placeholder="Ask or change anything…">
+        <button class="send-button" type="submit" id="send-button" aria-label="Send">
+          <svg class="icon"><use href="#icon-arrow"></use></svg>
+        </button>
+      </form>
+    </aside>
 
-  <!-- marked: markdown to HTML. DOMPurify: keeps that HTML safe -->
+    <section class="board" aria-label="Trip board">
+      <div class="board-hero">
+        <img class="board-photo" id="board-photo" alt="">
+        <div class="board-shade"></div>
+        <div class="board-title">
+          <p class="eyebrow" id="board-eyebrow">Your trip</p>
+          <h2 id="board-route">Ask your guide to begin</h2>
+          <div class="board-chips" id="board-chips"></div>
+        </div>
+      </div>
+
+      <div class="board-tabs" role="tablist" aria-label="Trip details" id="board-tabs"></div>
+
+      <div class="board-body">
+        <div class="tab-panels" id="tab-panels"></div>
+        <div class="map-card">
+          <div id="trip-map" class="trip-map" aria-label="Map of your trip"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Phones: bottom tabs switch between the chat and the trip board -->
+    <nav class="bottom-nav" aria-label="Trip sections" id="bottom-nav"></nav>
+  </main>
+
+  <!-- ==================== MY TRIPS ==================== -->
+  <main id="trips-view" class="view" hidden>
+    <section class="section">
+      <div class="section-head">
+        <p class="eyebrow">Saved on this device</p>
+        <h2>My trips</h2>
+      </div>
+      <div class="trip-list" id="trip-list"></div>
+      <p class="empty-board" id="no-trips" hidden>No saved trips yet. Ask your guide about a trip and it is saved here, in this browser.</p>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- marked turns the agents' markdown into HTML, DOMPurify removes any unsafe code from it -->
   <script src="https://cdn.jsdelivr.net/npm/marked@15/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
-  <script src="../static/script.js?v=11"></script>
+  <script src="../static/script.js?v=17"></script>
 </body>
 </html>

@@ -1,748 +1,1769 @@
-/* ---------- Colors and fonts: change these to restyle the page ---------- */
+/* ---------- Colours and fonts: change these to restyle the whole site ---------- */
 :root {
-  --ink: #12302b;
-  --muted: #4f6b66;
-  --mist: #eef4f3;
-  --white: #ffffff;
-  --line: #cbdcd8;
-  --teal: #17504f;
-  --teal-dark: #0e3a3c;
-  --marigold: #f5a81c;
-  --marigold-dark: #e0930a;
-  --red: #a32a1c;
+  --paper: #f6f0e4;
+  --paper-deep: #ece2cf;
+  --card: #fffcf6;
+  --night: #14213d;
+  --night-soft: #2c3b5e;
+  --ink: #1e2533;
+  --muted: #5f6676;
+  --line: #e2d6bf;
+  --marigold: #f2a516;
+  --marigold-deep: #c97f00;
+  --red: #b3261e;
+  --green: #2e7d4f;
 
-  --heading: "Bricolage Grotesque", "Segoe UI", sans-serif;
+  /* Prayer flag colours: sky, cloud, fire, water, earth */
+  --flag-blue: #2f5aa8;
+  --flag-white: #f4f1ea;
+  --flag-red: #c4372b;
+  --flag-green: #2e8b57;
+  --flag-yellow: #f2c230;
+
+  --heading: "Fraunces", Georgia, serif;
   --body: "Instrument Sans", "Segoe UI", sans-serif;
 
-  --chat-width: 780px;
+  --radius: 14px;
+  --shadow: 0 1px 2px rgba(20, 33, 61, 0.06), 0 8px 24px rgba(20, 33, 61, 0.08);
+  --header-height: 64px;
 }
 
 /* ---------- Basics ---------- */
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
-[hidden] {
-  display: none !important;
-}
+html { scroll-behavior: smooth; }
 
 body {
-  display: flex;
-  flex-direction: column;
-  min-height: 100dvh;
   margin: 0;
-  background: var(--mist);
+  background: var(--paper);
   color: var(--ink);
-  font-family: var(--body);
-  font-size: 1rem;
-  line-height: 1.6;
+  font: 400 1rem/1.55 var(--body);
+  -webkit-font-smoothing: antialiased;
 }
 
-h1,
-h2,
-h3 {
+h1, h2, h3 {
+  margin: 0;
   font-family: var(--heading);
+  font-weight: 600;
   line-height: 1.15;
-  text-wrap: balance;
+  color: var(--night);
 }
 
-button,
-textarea {
-  font: inherit;
-  color: inherit;
-}
+p { margin: 0; }
 
-button {
-  cursor: pointer;
-}
+img { display: block; max-width: 100%; }
 
-button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
+button, input { font: inherit; color: inherit; }
+
+button { cursor: pointer; }
+
+a { color: var(--night-soft); }
 
 :focus-visible {
   outline: 3px solid var(--marigold);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 
-/* Hidden on screen, still read by screen readers */
+[hidden] { display: none !important; }
+
+.icon-sprite { display: none; }
+
+.icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip-path: inset(50%);
+  clip: rect(0 0 0 0);
   white-space: nowrap;
 }
 
-/* ---------- Top bar ---------- */
-.topbar {
+.eyebrow {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--marigold-deep);
+}
+
+/* ---------- Prayer flag stripe and header ---------- */
+.flag-stripe {
+  display: flex;
+  height: 5px;
+}
+
+.flag-stripe span { flex: 1; }
+.flag-stripe span:nth-child(1) { background: var(--flag-blue); }
+.flag-stripe span:nth-child(2) { background: var(--flag-white); }
+.flag-stripe span:nth-child(3) { background: var(--flag-red); }
+.flag-stripe span:nth-child(4) { background: var(--flag-green); }
+.flag-stripe span:nth-child(5) { background: var(--flag-yellow); }
+
+.site-header {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px max(20px, calc(50% - var(--chat-width) / 2));
-  background: linear-gradient(90deg, var(--teal-dark), var(--teal));
-  color: var(--white);
+  gap: 16px;
+  height: var(--header-height);
+  padding: 0 clamp(16px, 4vw, 48px);
+  background: rgba(246, 240, 228, 0.92);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
 }
 
 .brand {
-  font-family: var(--heading);
-  font-size: 1.25rem;
-  font-weight: 700;
-}
-
-.topbar-buttons {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
-.top-button {
-  padding: 6px 16px;
-  border: 1px solid rgb(255 255 255 / 0.5);
-  border-radius: 999px;
-  background: transparent;
-  font-weight: 500;
+.brand-mark {
+  width: 34px;
+  height: 24px;
+  fill: var(--night);
 }
 
-.top-button:hover:not(:disabled) {
-  background: rgb(255 255 255 / 0.14);
+.brand-snow { fill: var(--paper); }
+
+.brand-name {
+  font: 700 1.45rem/1 var(--heading);
+  color: var(--night);
 }
 
-/* Phones: smaller buttons, so all three fit on one line */
-@media (max-width: 480px) {
-  .topbar-buttons {
-    gap: 6px;
-  }
-
-  .top-button {
-    padding: 6px 10px;
-    font-size: 0.875rem;
-    white-space: nowrap;
-  }
-
-  .topbar {
-    gap: 10px;
-    padding-inline: 14px;
-  }
-
-  .brand {
-    font-size: 1rem;
-    white-space: nowrap;
-  }
-}
-
-/* ---------- My trips panel ---------- */
-.trips {
-  inset: 76px max(16px, calc(50% - var(--chat-width) / 2)) auto auto;
-  width: min(360px, 100vw - 32px);
-  max-height: 70dvh;
-  margin: 0;
-  padding: 18px;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--white);
-  color: var(--ink);
-  box-shadow: 0 18px 40px rgb(18 48 43 / 0.18);
-}
-
-.trips h2 {
-  margin: 0;
-  font-size: 1.125rem;
-}
-
-.trips-note {
-  margin: 4px 0 0;
+.brand-tag {
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+  font-size: 0.82rem;
   color: var(--muted);
-  font-size: 0.875rem;
 }
 
-.trip-list {
-  display: grid;
+.site-nav {
+  display: flex;
+  align-items: center;
   gap: 4px;
-  margin: 12px 0 0;
+}
+
+.site-nav button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font-weight: 500;
+  color: var(--night);
+}
+
+.site-nav button:hover { background: var(--paper-deep); }
+
+.site-nav .location-button {
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.location-button.is-shared {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+/* ---------- Buttons ---------- */
+.primary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--marigold);
+  color: var(--night);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+
+.primary-button:hover { background: var(--marigold-deep); color: var(--card); }
+
+.ghost-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--night);
+  text-decoration: none;
+}
+
+.ghost-button:hover { border-color: var(--night-soft); }
+
+.ghost-button .icon { width: 16px; height: 16px; }
+
+/* ---------- Home: hero ---------- */
+.hero {
+  position: relative;
+  min-height: 640px;
+  padding: clamp(56px, 10vh, 110px) clamp(16px, 6vw, 80px) 48px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 32px;
+  color: var(--card);
+  overflow: hidden;
+}
+
+.hero-photo,
+.hero-shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.hero-photo { object-fit: cover; object-position: center 40%; }
+
+.hero-shade {
+  background:
+    linear-gradient(90deg, rgba(20, 33, 61, 0.7) 0%, rgba(20, 33, 61, 0.25) 55%, transparent 80%),
+    linear-gradient(180deg, rgba(20, 33, 61, 0.1) 0%, rgba(20, 33, 61, 0.3) 45%, rgba(20, 33, 61, 0.85) 100%);
+}
+
+.hero-text {
+  position: relative;
+  max-width: 720px;
+}
+
+.hero-text .eyebrow { color: var(--flag-yellow); }
+
+.hero h1 {
+  margin: 12px 0 14px;
+  font-size: clamp(2.3rem, 5.5vw, 4.2rem);
+  color: var(--card);
+  letter-spacing: -0.01em;
+}
+
+.hero-lead {
+  max-width: 600px;
+  font-size: 1.1rem;
+  color: rgba(255, 252, 246, 0.88);
+}
+
+.ask-card {
+  position: relative;
+  max-width: 860px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: 0 20px 50px rgba(10, 18, 36, 0.35);
+  color: var(--ink);
+}
+
+.ask-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 4px 4px 12px;
+}
+
+.ask-icon { color: var(--marigold-deep); width: 24px; height: 24px; }
+
+.ask-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 4px;
+  border: 0;
+  background: none;
+  font-size: 1.1rem;
+  outline: none;
+}
+
+.quick-starts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--night);
+}
+
+.chip:hover { border-color: var(--marigold-deep); background: #fff4dc; }
+
+.chip .icon { width: 16px; height: 16px; color: var(--marigold-deep); }
+
+/* ---------- Home: sections ---------- */
+.section {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 80px clamp(16px, 4vw, 48px) 0;
+}
+
+.section-head { max-width: 640px; margin-bottom: 28px; }
+
+.section-head h2 {
+  margin-top: 8px;
+  font-size: clamp(1.8rem, 3.5vw, 2.6rem);
+}
+
+.section-lead { margin-top: 10px; color: var(--muted); font-size: 1.05rem; }
+
+.destination-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 20px;
+}
+
+.destination {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 300px;
+  padding: 18px;
+  border: 0;
+  border-radius: var(--radius);
+  overflow: hidden;
+  text-align: left;
+  color: var(--card);
+  background: var(--night);
+  box-shadow: var(--shadow);
+}
+
+.destination img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.6s ease;
+}
+
+.destination::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 35%, rgba(20, 33, 61, 0.9) 100%);
+}
+
+.destination:hover img { transform: scale(1.05); }
+
+.destination > div { position: relative; z-index: 1; }
+
+.destination-region {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--flag-yellow);
+}
+
+.destination h3 {
+  margin: 4px 0 6px;
+  font-size: 1.5rem;
+  color: var(--card);
+}
+
+.destination p { font-size: 0.92rem; color: rgba(255, 252, 246, 0.85); }
+
+.destination-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--marigold);
+}
+
+.destination-cta .icon { width: 16px; height: 16px; }
+
+.guide-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.trip-list li {
+.guide-item {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  border-radius: 10px;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
 }
 
-/* The trip on screen now */
-.trip-list li.open {
-  background: var(--mist);
-}
-
-.trip-open {
+.guide-icon {
   display: grid;
-  flex: 1;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  text-align: left;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--night);
+  color: var(--marigold);
 }
 
-.trip-open:hover {
-  background: var(--mist);
+.guide-item h3 { font: 600 1rem/1.3 var(--body); color: var(--night); }
+
+.guide-item p { margin-top: 2px; font-size: 0.9rem; color: var(--muted); }
+
+.promises {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 32px;
 }
 
-.trip-title {
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.promise .icon { width: 30px; height: 30px; color: var(--marigold-deep); }
+
+.promise h3 { margin: 12px 0 6px; font-size: 1.25rem; }
+
+.promise p { color: var(--muted); }
+
+.site-footer {
+  margin-top: 96px;
+  padding: 36px clamp(16px, 4vw, 48px);
+  background: var(--night);
+  color: rgba(255, 252, 246, 0.75);
+  font-size: 0.85rem;
 }
 
-.trip-date {
-  color: var(--muted);
-  font-size: 0.8125rem;
+.footer-brand {
+  margin-bottom: 10px;
+  font: 600 1.15rem/1 var(--heading);
+  color: var(--card);
 }
 
-.trip-delete {
-  flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--muted);
-  font-size: 1.25rem;
-  line-height: 1;
+.credits a { color: inherit; }
+
+.credits + .credits { margin-top: 6px; }
+
+/* ---------- Trip view: chat on the left, trip board on the right ---------- */
+#trip-view {
+  display: grid;
+  grid-template-columns: minmax(340px, 420px) 1fr;
+  height: calc(100vh - var(--header-height) - 5px);
 }
 
-.trip-delete:hover {
-  background: #fbe9e6;
-  color: var(--red);
-}
-
-/* ---------- Location panel (uses the .trips panel style too) ---------- */
-.field {
-  display: block;
-  margin-top: 14px;
-  font-weight: 500;
-}
-
-.field-input {
-  width: 100%;
-  margin-top: 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  font: inherit;
-}
-
-.field-input:focus {
-  border-color: var(--teal);
-}
-
-.check {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 14px;
-  font-weight: 500;
-}
-
-.check input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--teal);
-}
-
-/* ---------- Chat area ---------- */
-.chat {
-  flex: 1;
-  width: min(var(--chat-width), 100% - 32px);
-  margin-inline: auto;
-  padding: 32px 0 24px;
-}
-
-/* Welcome screen before the first message */
-.welcome {
-  padding-top: 8vh;
-  text-align: center;
-}
-
-.welcome h1 {
-  margin: 0 0 12px;
-  font-size: clamp(2rem, 5vw, 3rem);
-  letter-spacing: -0.02em;
-}
-
-.welcome p {
-  max-width: 34em;
-  margin: 0 auto 28px;
-  color: var(--muted);
-  font-size: 1.0625rem;
-}
-
-.examples {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-}
-
-.example {
-  padding: 10px 16px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--white);
-  text-align: left;
-}
-
-.example:hover {
-  border-color: var(--teal);
-}
-
-/* ---------- Messages ---------- */
-.messages {
+.chat-panel {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: var(--card);
+}
+
+.chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chat-head h2 { font-size: 1.25rem; }
+
+.sample-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fff1d1;
+  color: var(--marigold-deep);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .message {
-  overflow-wrap: break-word;
+  max-width: 92%;
+  padding: 12px 15px;
+  border-radius: 16px;
+  font-size: 0.95rem;
 }
 
 .message.user {
   align-self: flex-end;
-  max-width: 80%;
-  padding: 10px 16px;
-  border-radius: 18px 18px 4px 18px;
-  background: var(--teal);
-  color: var(--white);
-  white-space: pre-wrap;
+  background: var(--night);
+  color: var(--card);
+  border-bottom-right-radius: 4px;
 }
 
-.message.bot {
+.message.guide {
   align-self: flex-start;
-  width: 100%;
-  padding: 20px 24px;
-  border: 1px solid var(--line);
-  border-radius: 18px 18px 18px 4px;
-  background: var(--white);
+  background: var(--paper);
+  border-bottom-left-radius: 4px;
 }
 
-.message.blocked {
-  background: #fff8ea;
-  border-color: var(--marigold);
+.message.guide p + p { margin-top: 8px; }
+
+.message-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
 }
 
-.message.error {
-  border-color: var(--red);
+/* "Your guides at work": one row for each agent, live */
+.work-log {
+  align-self: stretch;
+  padding: 12px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  font-size: 0.88rem;
 }
 
-.message.error .error-text {
-  color: var(--red);
-}
-
-.error-text {
-  margin: 12px 0 0;
-}
-
-/* ---------- Agent steps, like "thinking" in a chat app ---------- */
-.steps {
-  margin-bottom: 14px;
-  color: var(--muted);
-  font-size: 0.9375rem;
-}
-
-.steps:only-child {
-  margin-bottom: 0;
-}
-
-.steps summary {
+.work-log summary {
   cursor: pointer;
-  font-weight: 500;
+  font-weight: 600;
+  color: var(--night);
 }
 
-.steps ol {
-  display: grid;
-  gap: 6px;
-  margin: 10px 0 0;
-  padding: 0 0 0 4px;
-  list-style: none;
-}
+.work-log ul { margin: 8px 0 0; padding: 0; list-style: none; }
 
-.steps li {
+.work-step {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: 4px 0;
+  color: var(--muted);
 }
 
-/* The dot in front of each step: orange and pulsing while running, green tick when done */
-.steps li::before {
-  content: "";
-  flex-shrink: 0;
-  width: 10px;
-  height: 10px;
+.work-step .icon { width: 18px; height: 18px; }
+
+.work-step strong { font-weight: 600; color: var(--night); }
+
+.work-status {
+  margin-left: auto;
+  width: 16px;
+  height: 16px;
+  flex: none;
   border-radius: 50%;
 }
 
-.steps li.running {
-  color: var(--ink);
+.work-step.is-working .work-status {
+  border: 2px solid var(--line);
+  border-top-color: var(--marigold-deep);
+  animation: spin 0.8s linear infinite;
 }
 
-.steps li.running::before {
-  background: var(--marigold);
-  animation: pulse 1.2s ease-out infinite;
-}
+.work-step.is-done .work-status { background: var(--green); }
 
-.steps li.done::before {
-  content: "\2713";
-  width: auto;
-  height: auto;
-  color: var(--teal);
-  font-weight: 700;
-}
-
-.steps li.failed::before {
-  content: "\2715";
-  width: auto;
-  height: auto;
-  color: var(--red);
-  font-weight: 700;
-}
-
-@keyframes pulse {
-  from { box-shadow: 0 0 0 0 rgb(245 168 28 / 0.6); }
-  to { box-shadow: 0 0 0 8px rgb(245 168 28 / 0); }
-}
-
-/* ---------- The answer text (markdown) ---------- */
-.answer > :first-child {
-  margin-top: 0;
-}
-
-.answer > :last-child {
-  margin-bottom: 0;
-}
-
-.answer h1,
-.answer h2 {
-  margin: 28px 0 10px;
-  font-size: 1.375rem;
-}
-
-.answer h3 {
-  margin: 20px 0 8px;
-  font-size: 1.125rem;
-}
-
-.answer ul,
-.answer ol {
-  padding-left: 1.25em;
-}
-
-.answer li {
-  margin-bottom: 6px;
-}
-
-.answer li::marker {
-  color: var(--marigold-dark);
-}
-
-.answer a {
-  color: var(--teal);
-}
-
-.answer table {
+.work-step.is-done .work-status::after {
+  content: "";
   display: block;
-  overflow-x: auto;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
+  width: 5px;
+  height: 8px;
+  margin: 3px 0 0 5px;
+  border: solid var(--card);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 
-.answer th,
-.answer td {
-  padding: 8px 32px 8px 0;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-}
+@keyframes spin { to { transform: rotate(360deg); } }
 
-/* ---------- Budget, flights, hotels and weather boxes ---------- */
-.panels:not(:empty) {
-  display: grid;
+.chat-form {
+  display: flex;
   gap: 8px;
-  margin-top: 18px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--line);
 }
 
-.panels details {
+.chat-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  outline: none;
+}
+
+.chat-form input:focus { border-color: var(--night-soft); }
+
+.send-button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: var(--marigold);
+  color: var(--night);
+}
+
+/* ---------- Trip board ---------- */
+.board {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* flex: none keeps these from shrinking inside the scrolling board */
+.board-hero,
+.board-tabs,
+.board-body { flex: none; }
+
+.board-hero {
+  position: relative;
+  min-height: 190px;
+  display: flex;
+  align-items: flex-end;
+  padding: 24px clamp(16px, 3vw, 32px);
+  background: var(--night);
+}
+
+.board-photo,
+.board-shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.board-photo { object-fit: cover; }
+
+.board-photo:not([src]) { display: none; }
+
+.board-shade {
+  background: linear-gradient(90deg, rgba(20, 33, 61, 0.9) 0%, rgba(20, 33, 61, 0.45) 70%, rgba(20, 33, 61, 0.2) 100%);
+}
+
+.board-title { position: relative; }
+
+.board-title .eyebrow { color: var(--flag-yellow); }
+
+.board-title h2 {
+  margin: 6px 0 12px;
+  font-size: clamp(1.5rem, 3vw, 2.2rem);
+  color: var(--card);
+}
+
+.board-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.board-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 252, 246, 0.16);
+  backdrop-filter: blur(6px);
+  font-size: 0.85rem;
+  color: var(--card);
+}
+
+.board-chip .icon { width: 16px; height: 16px; }
+
+.board-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 500;
+  display: flex;
+  gap: 4px;
+  padding: 0 clamp(16px, 3vw, 32px);
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.board-tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 14px 14px 12px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.board-tab .icon { width: 18px; height: 18px; }
+
+.board-tab[aria-selected="true"] {
+  border-bottom-color: var(--marigold);
+  color: var(--night);
+  font-weight: 600;
+}
+
+.tab-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--paper-deep);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.board-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 38%);
+  gap: 24px;
+  padding: 24px clamp(16px, 3vw, 32px) 40px;
+  align-items: start;
+}
+
+.map-card {
+  position: sticky;
+  top: 70px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+
+.trip-map { height: 440px; background: var(--paper-deep); }
+
+/* Warmer map tiles, to match the paper colours */
+.trip-map .leaflet-tile-pane { filter: sepia(0.25) saturate(0.85); }
+
+.empty-board {
+  padding: 32px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  text-align: center;
+  color: var(--muted);
+}
+
+.empty-board .icon { width: 36px; height: 36px; margin: 0 auto 10px; color: var(--marigold-deep); }
+
+.panel-intro { margin-bottom: 16px; color: var(--muted); font-size: 0.95rem; }
+
+/* Route: a timeline, one stop for each part of the journey */
+.timeline { margin: 0; padding: 0; list-style: none; }
+
+.leg {
+  position: relative;
+  padding: 0 0 28px 40px;
+}
+
+.leg::before {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 30px;
+  bottom: 0;
+  border-left: 2px dashed var(--line);
+}
+
+.leg:last-child::before { display: none; }
+
+.leg-marker {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--night);
+  color: var(--marigold);
+}
+
+.leg-marker .icon { width: 16px; height: 16px; }
+
+.leg h3 {
+  padding-top: 2px;
+  font: 600 1.05rem/1.4 var(--body);
+  color: var(--night);
+}
+
+.leg-note { margin: 2px 0 10px; font-size: 0.9rem; color: var(--muted); }
+
+.option-list { display: grid; gap: 10px; }
+
+/* One option: a bus, hotel, place or bus park */
+.option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--mist);
+  background: var(--card);
 }
 
-.panels summary {
-  padding: 10px 16px;
-  font-family: var(--heading);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.panel-text,
-.weather {
-  max-height: 360px;
-  overflow-y: auto;
-  padding: 0 16px 14px;
-  color: var(--muted);
-  font-size: 0.9375rem;
-}
-
-.panel-text p {
-  margin: 0 0 8px;
-}
-
-.panel-text ul,
-.panel-text ol {
-  margin: 0 0 8px;
-  padding-left: 1.25em;
-}
-
-.panel-text li {
-  margin-bottom: 4px;
-}
-
-.panel-text a {
-  color: var(--teal);
-}
-
-.weather p {
-  margin: 0;
-}
-
-.weather ul {
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.weather li {
-  display: grid;
-  grid-template-columns: 6.5em 1fr auto;
+.option-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 12px;
-  padding: 6px 0;
-  border-top: 1px solid var(--line);
-  color: var(--ink);
 }
 
-/* ---------- Option cards ---------- */
-.card-group {
-  margin: 18px 0 8px;
+.option-title { font-weight: 600; color: var(--night); }
+
+.option-price {
+  flex: none;
   font-weight: 600;
-  font-size: 0.9375rem;
+  color: var(--green);
+}
+
+.option-details { font-size: 0.9rem; color: var(--muted); }
+
+.option-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+/* Weather */
+.weather-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 10px;
 }
 
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 12px 14px;
+.weather-day {
+  padding: 14px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--white);
-  overflow-wrap: anywhere;
+  background: var(--card);
+  text-align: center;
 }
 
-.card p {
-  margin: 0;
+.weather-day .icon { width: 28px; height: 28px; margin: 6px auto; color: var(--flag-blue); }
+
+.weather-temp { font: 600 1.3rem/1 var(--heading); color: var(--night); }
+
+.weather-place { font-weight: 600; color: var(--night); }
+
+.weather-text { font-size: 0.85rem; color: var(--muted); }
+
+.tip {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-left: 4px solid var(--marigold);
+  border-radius: 0 12px 12px 0;
+  background: #fff6e2;
+  font-size: 0.92rem;
 }
 
-.card-kind {
-  color: var(--teal);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+/* Wallet: the expense tracker */
+.wallet-summary {
+  padding: 20px;
+  border-radius: var(--radius);
+  background: var(--night);
+  color: var(--card);
 }
 
-.card-title {
-  font-weight: 600;
-}
+.wallet-summary h3 { color: var(--card); font-size: 1.6rem; }
 
-.card-details {
-  color: var(--muted);
-  font-size: 0.875rem;
-}
+.wallet-left { margin-top: 4px; font-weight: 600; color: var(--flag-yellow); }
 
-.card .card-price {
-  margin-top: 4px;
-  font-weight: 600;
-}
+.wallet-left.over { color: #ff8a80; }
 
-.card .card-price.unknown {
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-weight: 400;
-}
-
-.card-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: auto;
-  padding-top: 10px;
-}
-
-.card-button {
-  padding: 6px 10px;
-  border: 1px solid var(--teal);
-  border-radius: 8px;
-  color: var(--teal);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.card-button:hover {
-  background: var(--teal);
-  color: var(--white);
-}
-
-/* ---------- Buttons under a question: Share my location and choices ---------- */
-.question-buttons {
+.wallet-bar {
+  height: 10px;
   margin-top: 14px;
+  border-radius: 5px;
+  background: rgba(255, 252, 246, 0.18);
+  overflow: hidden;
 }
 
-.question-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.choice {
-  padding: 10px 16px;
-  border: 1px solid var(--teal);
-  border-radius: 10px;
-  background: transparent;
-  color: var(--teal);
-  font-weight: 600;
-}
-
-.choice:hover {
-  background: var(--teal);
-  color: var(--white);
-}
-
-.location-share {
-  padding: 10px 18px;
-  border: 0;
-  border-radius: 10px;
+.wallet-fill {
+  height: 100%;
+  border-radius: 5px;
   background: var(--marigold);
+  transition: width 0.6s ease;
+}
+
+.wallet-fill.over { background: #ff8a80; }
+
+.wallet-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.wallet-box {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.wallet-box h4 { margin: 0 0 10px; font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+
+.wallet-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--paper-deep);
+  font-size: 0.92rem;
+}
+
+.wallet-row:last-child { border-bottom: 0; }
+
+.wallet-row span:last-child { font-weight: 600; }
+
+.wallet-row small { display: block; color: var(--muted); }
+
+.wallet-quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+
+/* Plan: one card for each day */
+.day-list { display: grid; gap: 12px; }
+
+.day {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.day-number {
+  display: grid;
+  place-items: center;
+  height: 64px;
+  border-radius: 12px;
+  background: var(--paper);
+  font: 700 1.5rem/1 var(--heading);
+  color: var(--night);
+}
+
+.day-number small { display: block; font: 600 0.65rem/1 var(--body); letter-spacing: 0.1em; color: var(--muted); }
+
+.day h3 { font: 600 1rem/1.4 var(--body); color: var(--night); }
+
+.day p { margin-top: 4px; font-size: 0.92rem; color: var(--muted); }
+
+/* Map pins */
+.map-pin {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--card);
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.map-pin span { transform: rotate(45deg); font: 700 0.7rem/1 var(--body); color: var(--card); }
+
+.map-pin.stop { background: var(--night); }
+.map-pin.hotel { background: var(--flag-blue); }
+.map-pin.place { background: var(--flag-green); }
+.map-pin.buspark { background: var(--marigold-deep); }
+.map-pin.you { background: #2f6fd6; }
+.map-pin.ride { background: var(--night-soft); }
+
+/* Phone bottom bar: "On the go" stays on one line */
+.bottom-nav span { white-space: nowrap; letter-spacing: -0.01em; }
+
+/* ---------- My trips ---------- */
+.trip-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 20px;
+}
+
+.saved-trip {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--card);
+  text-align: left;
+  box-shadow: var(--shadow);
+}
+
+.saved-trip img { width: 100%; height: 160px; object-fit: cover; }
+
+.saved-trip div { padding: 14px 16px 16px; }
+
+.saved-trip h3 { font-size: 1.2rem; }
+
+.saved-trip p { margin-top: 4px; font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- Phones: bottom tabs switch panels ---------- */
+.bottom-nav,
+.mobile-only { display: none !important; }
+
+@media (max-width: 1100px) {
+  .board-body { grid-template-columns: 1fr; }
+  .map-card { position: static; }
+  .trip-map { height: 300px; }
+}
+
+@media (max-width: 860px) {
+  .brand-tag { display: none; }
+  .site-nav button:not(.location-button) { padding: 8px 10px; }
+  .location-button span { display: none; }
+
+  .hero { min-height: 600px; padding-top: 48px; }
+  .ask-row { flex-wrap: wrap; padding-left: 4px; }
+  .ask-icon { display: none; }
+  .ask-row input { flex-basis: 100%; padding: 8px; }
+  .ask-row .primary-button { width: 100%; }
+
+  .section { padding-top: 56px; }
+  .wallet-columns { grid-template-columns: 1fr; }
+
+  #trip-view {
+    display: block;
+    height: auto;
+    padding-bottom: 72px;
+  }
+
+  .chat-panel {
+    height: calc(100vh - var(--header-height) - 5px - 64px);
+    border-right: 0;
+  }
+
+  .board { overflow: visible; }
+  .board-tabs { top: var(--header-height); }
+
+  body[data-mobile-panel="chat"] .board { display: none; }
+  body:not([data-mobile-panel="chat"]) .chat-panel { display: none; }
+
+  .mobile-only { display: inline-flex !important; }
+
+  .bottom-nav {
+    display: grid !important;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1000;
+    grid-template-columns: repeat(6, 1fr);
+    height: 64px;
+    border-top: 1px solid var(--line);
+    background: var(--card);
+  }
+
+  .bottom-nav button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border: 0;
+    background: none;
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .bottom-nav button[aria-current="true"] { color: var(--night); font-weight: 600; }
+
+  .bottom-nav button[aria-current="true"] .icon { color: var(--marigold-deep); }
+}
+
+/* People who turn animations off get none */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+
+/* ---------- Real answers: markdown, errors, saved trips ---------- */
+.message.guide:empty { display: none; }
+
+.answer > :first-child { margin-top: 0; }
+.answer > :last-child { margin-bottom: 0; }
+.answer p, .answer ul, .answer ol { margin: 0 0 8px; }
+.answer ul, .answer ol { padding-left: 20px; }
+.answer a { color: var(--marigold-deep); font-weight: 500; }
+
+.message.blocked { border-left: 3px solid var(--marigold); }
+
+.message.error { background: #fdecea; }
+
+.error-text { color: var(--red); font-weight: 500; }
+
+.location-note { flex-basis: 100%; font-size: 0.85rem; color: var(--red); }
+
+.location-note:empty { display: none; }
+
+.send-button:disabled { opacity: 0.5; cursor: wait; }
+
+.continue-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 6px 4px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  color: var(--marigold-deep);
+}
+
+.continue-button .icon { width: 16px; height: 16px; }
+
+/* The planner's day by day plan, and the budget check */
+.plan-text,
+.budget-check {
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  font-size: 0.95rem;
+}
+
+.plan-text p, .plan-text ul, .budget-check p, .budget-check ul { margin: 0 0 10px; }
+.plan-text ul, .budget-check ul { padding-left: 20px; }
+.plan-text strong { color: var(--night); }
+.plan-text h1, .plan-text h2, .plan-text h3 { margin: 14px 0 8px; font-size: 1.1rem; }
+.plan-text a, .budget-check a { color: var(--marigold-deep); }
+
+.budget-heading {
+  margin: 20px 0 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.saved-trip-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.saved-trip-actions .primary-button { padding: 8px 16px; }
+
+/* Light label on the dark wallet card */
+.wallet-summary .eyebrow { color: rgba(255, 255, 255, 0.75); }
+
+/* ---------- Day by day plan: the .day card above, with travel, places and stay inside ---------- */
+.day-body { min-width: 0; }
+
+.day-activities { margin: 0; padding-left: 20px; color: var(--muted); }
+.day-activities li { margin-bottom: 4px; }
+
+.day-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+.day-section h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+
+.day-section h4 .icon { width: 18px; height: 18px; color: var(--marigold); }
+.day-section > .chip { margin-top: 10px; }
+
+.plan-tips {
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.plan-tips h4 { margin: 0 0 6px; }
+.plan-tips ul { margin: 0; padding-left: 20px; }
+
+/* The Yatra logo in the header */
+.brand-logo { display: block; width: auto; height: 46px; }
+
+/* A table in a chat answer scrolls sideways inside the bubble, instead of breaking it */
+.answer table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 8px 0;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.answer th,
+.answer td { padding: 6px 8px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.answer th { background: var(--paper); }
+
+/* =========================================
+   YATRA — CLEAN TRAVEL PRODUCT THEME
+   Append this at the END of style.css
+========================================= */
+
+:root {
+  --paper: #F7F8F6;
+  --paper-deep: #EEF1ED;
+  --card: #FFFFFF;
+
+  --night: #202923;
+  --night-soft: #34483C;
+
+  --ink: #202923;
+  --muted: #69736C;
+  --line: #E5EAE5;
+
+  --marigold: #28634F;
+  --marigold-deep: #1F503F;
+
+  --red: #C74747;
+  --green: #28634F;
+
+  --flag-blue: #647C91;
+  --flag-white: #FFFFFF;
+  --flag-red: #C74747;
+  --flag-green: #28634F;
+  --flag-yellow: #D5A64B;
+
+  --heading: "Inter", sans-serif;
+  --body: "Inter", sans-serif;
+
+  --radius: 10px;
+  --shadow: 0 2px 10px rgba(28, 42, 32, 0.045);
+  --header-height: 68px;
+}
+
+/* Base typography */
+
+body {
+  background: var(--paper);
   color: var(--ink);
+  font-family: "Inter", sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: "Inter", sans-serif;
+  color: var(--ink);
+  letter-spacing: -0.035em;
   font-weight: 600;
 }
 
-.location-share:hover {
-  background: var(--marigold-dark);
+button,
+input {
+  font-family: "Inter", sans-serif;
 }
 
-.location-ask-note:empty {
+.eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.07em;
+  font-weight: 600;
+  color: var(--marigold);
+}
+
+/* Remove decorative elements */
+
+.flag-stripe {
   display: none;
 }
 
-.location-ask-note {
-  margin: 8px 0 0;
-  color: var(--red);
-  font-size: 0.875rem;
+/* Header */
+
+.site-header {
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(12px);
+  padding-inline: clamp(20px, 5vw, 72px);
 }
 
-/* ---------- Chat box at the bottom ---------- */
-.composer-bar {
-  position: sticky;
-  bottom: 0;
-  padding: 12px 16px 18px;
-  background: linear-gradient(rgb(238 244 243 / 0), var(--mist) 35%);
+.brand-name {
+  font-family: "Inter", sans-serif;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.06em;
 }
 
-.composer {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  width: min(var(--chat-width), 100%);
-  margin-inline: auto;
-  padding: 10px 10px 10px 18px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: var(--white);
-  box-shadow: 0 8px 24px rgb(18 48 43 / 0.12);
+.brand-mark {
+  fill: var(--marigold);
 }
 
-.composer:focus-within {
-  border-color: var(--teal);
+.brand-snow {
+  fill: white;
 }
 
-.composer textarea {
-  flex: 1;
-  max-height: 160px;
-  padding: 8px 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  font-size: 1rem;
-  resize: none;
+.site-nav button {
+  color: var(--ink);
+  border-radius: 8px;
+  font-size: 13px;
 }
 
-.composer textarea::placeholder {
-  color: var(--muted);
+.site-nav button:hover {
+  background: var(--paper);
 }
 
-.send {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border: 0;
-  border-radius: 50%;
+.site-nav .location-button {
+  border-color: var(--line);
+  background: white;
+}
+
+/* Buttons */
+
+.primary-button {
   background: var(--marigold);
+  color: white;
+  border-radius: 8px;
+  padding: 12px 18px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background .2s ease;
 }
 
-.send:hover:not(:disabled) {
-  background: var(--marigold-dark);
+.primary-button:hover {
+  background: var(--marigold-deep);
+  color: white;
 }
 
-.send svg {
-  width: 20px;
-  height: 20px;
-  fill: var(--ink);
+.ghost-button {
+  border-radius: 7px;
+  background: white;
+  border-color: var(--line);
+  color: var(--ink);
 }
 
-/* ---------- Smaller screens ---------- */
-@media (max-width: 600px) {
-  .message.user {
-    max-width: 88%;
+.ghost-button:hover {
+  border-color: var(--marigold);
+}
+
+/* Homepage hero */
+
+.hero {
+  min-height: 570px;
+  padding: 80px clamp(20px, 7vw, 100px) 54px;
+  gap: 25px;
+}
+
+.hero-shade {
+  background:
+    linear-gradient(90deg,
+      rgba(12, 25, 19, .68) 0%,
+      rgba(12, 25, 19, .30) 65%,
+      rgba(12, 25, 19, .08) 100%),
+    linear-gradient(0deg,
+      rgba(12, 25, 19, .45),
+      transparent 65%);
+}
+
+.hero-text .eyebrow {
+  color: #E5F0E9;
+}
+
+.hero h1 {
+  font-size: clamp(38px, 5vw, 62px);
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.055em;
+  max-width: 650px;
+}
+
+.hero-lead {
+  font-size: 16px;
+  line-height: 1.7;
+  max-width: 540px;
+  color: rgba(255, 255, 255, .88);
+}
+
+/* Search box */
+
+.ask-card {
+  max-width: 780px;
+  padding: 10px;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .16);
+}
+
+.ask-row {
+  padding: 3px 4px 3px 12px;
+}
+
+.ask-icon {
+  color: var(--marigold);
+}
+
+.ask-row input {
+  font-size: 14px;
+}
+
+.quick-starts {
+  border-color: var(--line);
+}
+
+.chip {
+  border-radius: 7px;
+  background: #F7F8F6;
+  border-color: var(--line);
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.chip:hover {
+  background: #EDF3EF;
+  border-color: #B7C9BD;
+}
+
+/* Homepage sections */
+
+.section {
+  max-width: 1320px;
+  padding-inline: clamp(20px, 5vw, 72px);
+}
+
+.section-head h2 {
+  font-size: clamp(25px, 3vw, 34px);
+  letter-spacing: -0.045em;
+}
+
+.section-lead {
+  font-size: 14px;
+}
+
+/* Destination cards */
+
+.destination {
+  border-radius: 10px;
+  box-shadow: none;
+  min-height: 290px;
+}
+
+.destination::after {
+  background: linear-gradient(0deg,
+      rgba(12, 25, 19, .78),
+      rgba(12, 25, 19, .02) 75%);
+}
+
+.destination-region {
+  color: #D9E8DE;
+  font-size: 10px;
+  letter-spacing: .06em;
+}
+
+.destination h3 {
+  font-size: 21px;
+  letter-spacing: -.035em;
+}
+
+.destination-cta {
+  color: white;
+  font-size: 12px;
+}
+
+/* Guide and information cards */
+
+.guide-item {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 17px;
+}
+
+.guide-icon {
+  background: #EDF3EF;
+  color: var(--marigold);
+  border-radius: 9px;
+}
+
+.guide-item h3 {
+  font-size: 14px;
+}
+
+.guide-item p {
+  font-size: 12px;
+}
+
+/* Promises */
+
+.promise .icon {
+  color: var(--marigold);
+}
+
+.promise h3 {
+  font-size: 17px;
+  letter-spacing: -.025em;
+}
+
+.promise p {
+  font-size: 13px;
+}
+
+/* Footer */
+
+.site-footer {
+  background: #202923;
+  color: #D4DDD6;
+}
+
+.footer-brand {
+  font-family: "Inter", sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+/* Trip workspace */
+
+.chat-panel {
+  background: white;
+  border-color: var(--line);
+}
+
+.chat-head {
+  border-color: var(--line);
+}
+
+.chat-head h2 {
+  font-size: 16px;
+}
+
+.messages {
+  padding: 22px;
+}
+
+.message {
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.message.user {
+  background: #28634F;
+  color: white;
+  border-bottom-right-radius: 3px;
+}
+
+.message.guide {
+  background: #F3F5F2;
+  color: var(--ink);
+  border-bottom-left-radius: 3px;
+}
+
+.work-log {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+}
+
+.work-log summary {
+  font-size: 12px;
+}
+
+.chat-form {
+  border-color: var(--line);
+}
+
+.chat-form input {
+  background: #F7F8F6;
+  border-color: var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.send-button {
+  background: var(--marigold);
+  color: white;
+  border-radius: 8px;
+}
+
+/* Trip board */
+
+.board-hero {
+  min-height: 210px;
+}
+
+.board-shade {
+  background: linear-gradient(90deg,
+      rgba(12, 25, 19, .72),
+      rgba(12, 25, 19, .12));
+}
+
+.board-title h2 {
+  font-size: clamp(24px, 3vw, 34px);
+  letter-spacing: -.04em;
+}
+
+.board-title .eyebrow {
+  color: #D9E8DE;
+}
+
+.board-chip {
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .16);
+}
+
+.board-tabs {
+  background: white;
+  border-color: var(--line);
+}
+
+.board-tab {
+  font-size: 12px;
+}
+
+.board-tab[aria-selected="true"] {
+  border-bottom-color: var(--marigold);
+  color: var(--marigold);
+}
+
+/* Map */
+
+.map-card {
+  border-radius: 10px;
+  border-color: var(--line);
+  box-shadow: var(--shadow);
+}
+
+.trip-map .leaflet-tile-pane {
+  filter: none;
+}
+
+/* Options, itinerary and weather cards */
+
+.option,
+.weather-day,
+.wallet-box,
+.day {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.option-title,
+.leg h3,
+.weather-place,
+.day h3 {
+  color: var(--ink);
+}
+
+.option-price {
+  color: var(--marigold);
+}
+
+.leg-marker {
+  background: var(--marigold);
+  color: white;
+}
+
+.weather-temp {
+  font-family: "Inter", sans-serif;
+}
+
+.day-number {
+  background: #EDF3EF;
+  color: var(--marigold);
+  font-family: "Inter", sans-serif;
+}
+
+/* Budget */
+
+.wallet-summary {
+  background: #28634F;
+  border-radius: 10px;
+}
+
+.wallet-summary h3 {
+  font-family: "Inter", sans-serif;
+}
+
+.wallet-left {
+  color: #E1EFE5;
+}
+
+.wallet-fill {
+  background: #A6D2B5;
+}
+
+/* Saved trips */
+
+.saved-trip {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: none;
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+
+.saved-trip:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow);
+}
+
+.saved-trip h3 {
+  font-size: 16px;
+}
+
+/* Mobile */
+
+@media (max-width: 860px) {
+  .hero {
+    min-height: 550px;
   }
 
-  .message.bot {
-    padding: 16px 18px;
+  .hero h1 {
+    font-size: clamp(34px, 9vw, 46px);
   }
 
-  .welcome {
-    padding-top: 4vh;
+  .section {
+    padding-top: 48px;
+  }
+
+  .site-header {
+    padding-inline: 16px;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .steps li.running::before {
-    animation: none;
-  }
+/* Accessibility */
+
+:focus-visible {
+  outline: 2px solid #28634F;
+  outline-offset: 3px;
 }
