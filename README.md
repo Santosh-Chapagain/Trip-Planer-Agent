@@ -80,6 +80,15 @@ Every new itinerary pauses the workflow. The page shows the draft itinerary with
 
 The paused plan is saved in PostgreSQL, so it can still be approved after the app restarts.
 
+### Saved trips
+
+Each chat is saved in the browser's `localStorage`, so refreshing the page brings it back. **My trips** lists saved chats, newest first, and opens or deletes them. **New trip** starts a new chat.
+
+- The browser saves what was shown: each message, its steps and its answer.
+- The agents' memory stays in PostgreSQL under the chat's `thread_id`, so a reopened trip can still be changed or approved.
+- Up to 20 trips are kept. If storage is full, the oldest trips are dropped.
+- A chat that was only blocked by the guardrail is not saved.
+
 ### Budget
 
 The LLM estimates each cost (flights, hotels, food, local transport, activities and visa) in your budget's currency. Python adds them up, so the total is always the sum of the rows. The report says whether the trip is within budget or over it, and by how much.
@@ -227,7 +236,7 @@ Results from earlier messages in the same chat are kept. A result is an empty st
 ├── template/index.html      Web page
 ├── static/
 │   ├── style.css            Page styling
-│   └── script.js            Chat, live agent steps, results and the Approve button
+│   └── script.js            Chat, live agent steps, results, Approve button and saved trips
 ├── test.py                  Runs the agents from the terminal
 ├── requirements.txt
 ├── Dockerfile
@@ -241,7 +250,7 @@ Results from earlier messages in the same chat are kept. A result is an empty st
 - **Current flights only.** Live flights are today's flights, not flights on your travel dates.
 - **Weather covers one city for 5 days.** For later dates, the plan uses typical weather for the season and says it is an estimate.
 - **One trip per chat.** Asking about a different trip in the same chat starts a new trip and clears the old one.
-- **Refreshing the page starts a new chat.** The page keeps the conversation only in memory.
+- **Saved trips stay in one browser.** They don't appear on another device or browser, and anyone using the same browser can see them. Deleting a trip removes only the browser copy; the agent memory stays in PostgreSQL.
 - **Free LLM plan limits.** A full trip makes about 7 LLM calls. If Groq returns a rate limit error, wait a minute and try again.
 - **Long waits before approving** may drop the database connection. The plan stays saved, but the app needs a restart.
 

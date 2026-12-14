@@ -5,14 +5,9 @@ langgraph-checkpoint-postgres
 langchain-core
 langchain-groq
 psycopg[binary]
-tavily-python
-airportsdata
-pycountry
 requests
 certifi
 python-dotenv
 
 langchain-mcp-adapters
-aviationstack-mcp
-nest_asyncio
 mcp

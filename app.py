@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import run_travel_agent, continue_travel_agent
+from backend import run_travel_agent
 
 BASE_DIR = Path(__file__).parent
 logger = logging.getLogger("uvicorn.error")
@@ -22,13 +22,10 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 class TripRequest(BaseModel):
     query: str = Field(min_length=1, max_length=350)
     thread_id: str | None = None
-
-
-# What the page sends when the user approves the plan or asks for changes
-class ApprovalRequest(BaseModel):
-    thread_id: str
-    approved: bool
-    changes: str = Field(default="", max_length=200)
+    # Sent only if the user shares their location
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    city: str | None = Field(default=None, max_length=60)
 
 
 @app.get("/")
@@ -60,11 +57,6 @@ def stream_response(events):
 
 @app.post("/api/plan")
 def plan_trip(request: TripRequest):
-    return stream_response(run_travel_agent(request.query, request.thread_id))
-
-
-@app.post("/api/approve")
-def approve_trip(request: ApprovalRequest):
-    return stream_response(
-        continue_travel_agent(request.thread_id, request.approved, request.changes)
-    )
+    return stream_response(run_travel_agent(
+        request.query, request.thread_id, request.lat, request.lon, request.city
+    ))

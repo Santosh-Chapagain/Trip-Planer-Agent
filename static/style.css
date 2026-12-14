@@ -95,7 +95,12 @@ button:disabled {
   font-weight: 700;
 }
 
-.new-trip {
+.topbar-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.top-button {
   padding: 6px 16px;
   border: 1px solid rgb(255 255 255 / 0.5);
   border-radius: 999px;
@@ -103,8 +108,155 @@ button:disabled {
   font-weight: 500;
 }
 
-.new-trip:hover:not(:disabled) {
+.top-button:hover:not(:disabled) {
   background: rgb(255 255 255 / 0.14);
+}
+
+/* Phones: smaller buttons, so all three fit on one line */
+@media (max-width: 480px) {
+  .topbar-buttons {
+    gap: 6px;
+  }
+
+  .top-button {
+    padding: 6px 10px;
+    font-size: 0.875rem;
+    white-space: nowrap;
+  }
+
+  .topbar {
+    gap: 10px;
+    padding-inline: 14px;
+  }
+
+  .brand {
+    font-size: 1rem;
+    white-space: nowrap;
+  }
+}
+
+/* ---------- My trips panel ---------- */
+.trips {
+  inset: 76px max(16px, calc(50% - var(--chat-width) / 2)) auto auto;
+  width: min(360px, 100vw - 32px);
+  max-height: 70dvh;
+  margin: 0;
+  padding: 18px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--white);
+  color: var(--ink);
+  box-shadow: 0 18px 40px rgb(18 48 43 / 0.18);
+}
+
+.trips h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.trips-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.trip-list {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trip-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+}
+
+/* The trip on screen now */
+.trip-list li.open {
+  background: var(--mist);
+}
+
+.trip-open {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+}
+
+.trip-open:hover {
+  background: var(--mist);
+}
+
+.trip-title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trip-date {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.trip-delete {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.trip-delete:hover {
+  background: #fbe9e6;
+  color: var(--red);
+}
+
+/* ---------- Location panel (uses the .trips panel style too) ---------- */
+.field {
+  display: block;
+  margin-top: 14px;
+  font-weight: 500;
+}
+
+.field-input {
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+}
+
+.field-input:focus {
+  border-color: var(--teal);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  font-weight: 500;
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--teal);
 }
 
 /* ---------- Chat area ---------- */
@@ -349,8 +501,22 @@ button:disabled {
   font-size: 0.9375rem;
 }
 
-.panel-text {
-  white-space: pre-wrap;
+.panel-text p {
+  margin: 0 0 8px;
+}
+
+.panel-text ul,
+.panel-text ol {
+  margin: 0 0 8px;
+  padding-left: 1.25em;
+}
+
+.panel-text li {
+  margin-bottom: 4px;
+}
+
+.panel-text a {
+  color: var(--teal);
 }
 
 .weather p {
@@ -372,34 +538,83 @@ button:disabled {
   color: var(--ink);
 }
 
-/* ---------- Approve box ---------- */
-.approval {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 20px;
-  margin-top: 18px;
-  padding: 16px 18px;
-  border: 2px solid var(--marigold);
-  border-radius: 12px;
+/* ---------- Option cards ---------- */
+.card-group {
+  margin: 18px 0 8px;
+  font-weight: 600;
+  font-size: 0.9375rem;
 }
 
-.approval p {
-  flex: 1 1 260px;
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  overflow-wrap: anywhere;
+}
+
+.card p {
   margin: 0;
 }
 
-.approve {
-  padding: 10px 20px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--marigold);
+.card-kind {
+  color: var(--teal);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.card-title {
   font-weight: 600;
 }
 
-.approve:hover:not(:disabled) {
-  background: var(--marigold-dark);
+.card-details {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.card .card-price {
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+.card .card-price.unknown {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.card-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+.card-button {
+  padding: 6px 10px;
+  border: 1px solid var(--teal);
+  border-radius: 8px;
+  color: var(--teal);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.card-button:hover {
+  background: var(--teal);
+  color: var(--white);
 }
 
 /* ---------- Chat box at the bottom ---------- */

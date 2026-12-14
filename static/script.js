@@ -2,8 +2,16 @@ const form = document.getElementById("chat-form");
 const messageBox = document.getElementById("message");
 const sendButton = document.getElementById("send");
 const newTripButton = document.getElementById("new-trip");
+const myTripsButton = document.getElementById("my-trips");
+const locationButton = document.getElementById("location-button");
+const tripsPanel = document.getElementById("trips");
+const tripList = document.getElementById("trip-list");
+const noTrips = document.getElementById("no-trips");
 const welcome = document.getElementById("welcome");
 const messages = document.getElementById("messages");
+const homeCity = document.getElementById("home-city");
+const useLocation = document.getElementById("use-location");
+const locationNote = document.getElementById("location-note");
 
 // The backend creates this ID. Sending it back continues the same chat.
 let threadId = null;
@@ -17,7 +25,7 @@ let isBusy = false;
 // The side results the backend sends, and their titles
 const PANELS = [
   ["budget_results", "Budget"],
-  ["flight_results", "Flight report"],
+  ["transport_results", "Transport report"],
   ["hotel_results", "Hotels found"],
   ["weather_results", "Weather"],
 ];
@@ -116,8 +124,9 @@ function makeSteps(waitingText) {
       if (step) step.className = "done";
     },
 
-    // Called when the answer arrives, or when something fails
-    stop() {
+    // Called when the answer arrives, or when something fails.
+    // A saved trip passes in the seconds it took the first time.
+    stop(time = seconds()) {
       clearInterval(timer);
 
       // A step still running here did not finish
@@ -126,10 +135,16 @@ function makeSteps(waitingText) {
       const count = list.children.length;
       if (count === 0) {
         box.remove();
-        return;
+        return time;
       }
-      summary.textContent = `Used ${count} step${count === 1 ? "" : "s"} in ${seconds()}s`;
+      summary.textContent = `Used ${count} step${count === 1 ? "" : "s"} in ${time}s`;
       box.open = list.querySelector(".failed") !== null;
+      return time;
+    },
+
+    // The text of every step, to save with the trip
+    labels() {
+      return [...list.children].map((step) => step.textContent);
     },
   };
 }
@@ -189,7 +204,8 @@ function makePanels(plan) {
   panels.className = "panels";
 
   for (const [key, title] of PANELS) {
-    const text = plan[key].trim();
+    // Trips saved before a result existed don't have it, so use "" for those
+    const text = (plan[key] || "").trim();
     const isUnchanged = lastPlan && lastPlan[key] === plan[key];
     if (!text || isUnchanged) continue;
 
@@ -201,9 +217,10 @@ function makePanels(plan) {
     if (key === "weather_results") {
       body = makeWeather(text);
     } else {
+      // Reports are markdown too, so their source links can be clicked
       body = document.createElement("div");
       body.className = "panel-text";
-      body.textContent = text;
+      body.innerHTML = DOMPurify.sanitize(marked.parse(text));
     }
 
     details.append(summary, body);
@@ -213,26 +230,101 @@ function makePanels(plan) {
 }
 
 
-// Shown under a plan that waits for the user's approval
-function makeApproval() {
+// Links in answers open in a new tab, so the chat stays open
+DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+  if (node.tagName === "A") {
+    node.setAttribute("target", "_blank");
+    node.setAttribute("rel", "noopener noreferrer");
+  }
+});
+
+
+// ---------- Option cards: buses, jeeps, flights and hotels ----------
+
+const CARD_KINDS = { bus: "Bus", jeep: "Jeep", flight: "Flight", hotel: "Hotel" };
+
+
+// Adds a small text element. textContent, never HTML: card text comes from web search.
+function addText(parent, tag, className, text) {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.textContent = text;
+  parent.append(element);
+  return element;
+}
+
+
+// Only normal web links become buttons, never something like "javascript:"
+function safeLink(link) {
+  try {
+    const url = new URL(link);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+
+function addButton(parent, text, href) {
+  const button = addText(parent, "a", "card-button", text);
+  button.href = href;
+  if (!href.startsWith("tel:")) {
+    button.target = "_blank";
+    button.rel = "noopener noreferrer";
+  }
+}
+
+
+function makeCard(card) {
   const box = document.createElement("div");
-  box.className = "approval";
+  box.className = "card";
 
-  const text = document.createElement("p");
-  text.textContent = "Happy with this plan? Approve it to get your final plan, or type what to change below.";
+  addText(box, "p", "card-kind", CARD_KINDS[card.kind] || card.kind);
+  addText(box, "p", "card-title", card.title);
+  if (card.details) addText(box, "p", "card-details", card.details);
+  const price = addText(box, "p", "card-price", card.price || "Price not listed");
+  if (!card.price) price.classList.add("unknown");
 
-  const button = document.createElement("button");
-  button.className = "approve";
-  button.type = "button";
-  button.textContent = "Approve plan";
-  button.addEventListener("click", approvePlan);
+  const buttons = document.createElement("div");
+  buttons.className = "card-buttons";
 
-  box.append(text, button);
+  const link = safeLink(card.link);
+  if (link) addButton(buttons, card.link_label, link);
+
+  // Only digits and "+" go into the phone link
+  const phone = (card.phone || "").replace(/[^\d+]/g, "");
+  if (phone.length >= 7) addButton(buttons, "Call", `tel:${phone}`);
+
+  const map = safeLink(card.map);
+  if (map) addButton(buttons, "Map", map);
+
+  if (buttons.children.length) box.append(buttons);
   return box;
 }
 
 
-// The bot's answer: the text, the changed results and, if needed, the Approve button.
+// The cards, grouped: each part of the journey, then places to stay
+function makeCards(cards) {
+  const box = document.createElement("div");
+  box.className = "cards";
+  let grid = null;
+  let group = null;
+
+  for (const card of cards) {
+    if (card.group !== group) {
+      group = card.group;
+      addText(box, "p", "card-group", group);
+      grid = document.createElement("div");
+      grid.className = "card-grid";
+      box.append(grid);
+    }
+    grid.append(makeCard(card));
+  }
+  return box;
+}
+
+
+// The bot's answer: the text, the option cards and the changed results.
 // It goes into the message that already holds the list of steps.
 function addAnswer(plan, message) {
   if (plan.is_blocked) message.classList.add("blocked");
@@ -243,13 +335,14 @@ function addAnswer(plan, message) {
   answer.innerHTML = DOMPurify.sanitize(marked.parse(plan.answer));
   message.append(answer);
 
+  // Trips saved before cards existed have none
+  if (plan.cards && plan.cards.length) {
+    message.append(makeCards(plan.cards));
+  }
+
   if (!plan.is_blocked) {
     message.append(makePanels(plan));
     lastPlan = plan;
-  }
-
-  if (plan.waiting_for_approval) {
-    message.append(makeApproval());
   }
 }
 
@@ -260,6 +353,8 @@ function setBusy(busy) {
   isBusy = busy;
   sendButton.disabled = busy;
   newTripButton.disabled = busy;
+  myTripsButton.disabled = busy;
+  locationButton.disabled = busy;
 }
 
 
@@ -268,7 +363,7 @@ function scrollToBottom() {
 }
 
 
-// Used for every turn: a new message, or approving a plan
+// Sends one chat message and shows the steps and the answer
 async function talk(url, data, userText, waitingText) {
   if (isBusy) return;
   setBusy(true);
@@ -276,9 +371,6 @@ async function talk(url, data, userText, waitingText) {
   messageBox.placeholder = "Ask or change anything";
 
   addUserMessage(userText);
-
-  // Old Approve buttons stop working once the chat moves on
-  document.querySelectorAll(".approve").forEach((button) => (button.disabled = true));
 
   // The bot's message starts with the list of steps, the answer comes below it
   const message = addMessage("bot");
@@ -289,6 +381,11 @@ async function talk(url, data, userText, waitingText) {
   let gotAnswer = false;
 
   try {
+    // A new message also sends where the user is, if they turned that on
+    if (url === "/api/plan" && useLocation.checked) {
+      Object.assign(data, await getLocation());
+    }
+
     await streamRequest(url, data, (event) => {
       if (event.type === "step_start") steps.start(event.agent, event.label);
       if (event.type === "step_done") steps.finish(event.agent);
@@ -297,8 +394,9 @@ async function talk(url, data, userText, waitingText) {
       if (event.type === "answer") {
         gotAnswer = true;
         threadId = event.thread_id;
-        steps.stop();
+        const seconds = steps.stop();
         addAnswer(event, message);
+        saveTurn({ user: userText, steps: steps.labels(), seconds: seconds, plan: event });
       }
     });
 
@@ -306,12 +404,6 @@ async function talk(url, data, userText, waitingText) {
   } catch (error) {
     steps.stop();
     addError(error.message, message);
-
-    // If approving failed, let the user click Approve again
-    if (data.approved) {
-      const buttons = document.querySelectorAll(".approve");
-      buttons[buttons.length - 1].disabled = false;
-    }
   } finally {
     setBusy(false);
     scrollToBottom();
@@ -322,21 +414,205 @@ async function talk(url, data, userText, waitingText) {
 function sendMessage(text) {
   talk(
     "/api/plan",
-    { query: text, thread_id: threadId },
+    { query: text, thread_id: threadId, city: homeCity.value.trim() || null },
     text,
     "Working on it..."
   );
 }
 
 
-function approvePlan() {
-  talk(
-    "/api/approve",
-    { thread_id: threadId, approved: true },
-    "Approve plan",
-    "Writing your final plan..."
-  );
+// ---------- Saved trips, kept in this browser ----------
+// Each trip is one chat: its thread ID, a title and every turn
+// (the user's message, the steps and the answer), so it can be shown again.
+// The agents' memory of the trip stays in the backend's database,
+// so a reopened trip can be continued.
+
+const TRIPS_KEY = "trips";
+const OPEN_TRIP_KEY = "open-trip";
+const MAX_TRIPS = 20;
+
+
+function loadTrips() {
+  try {
+    return JSON.parse(localStorage.getItem(TRIPS_KEY)) || [];
+  } catch {
+    return [];
+  }
 }
+
+
+function storeTrips(trips) {
+  // If the browser's storage is full, drop the oldest trips until it fits
+  while (true) {
+    try {
+      localStorage.setItem(TRIPS_KEY, JSON.stringify(trips));
+      return;
+    } catch {
+      if (trips.length === 0) return;
+      trips.pop();
+    }
+  }
+}
+
+
+// Adds one turn to the open trip, and moves that trip to the top of the list
+function saveTurn(turn) {
+  const trips = loadTrips();
+  let trip = trips.find((saved) => saved.id === threadId);
+
+  if (trip) {
+    trips.splice(trips.indexOf(trip), 1);
+  } else {
+    // A chat that only got blocked is not worth saving
+    if (turn.plan.is_blocked) return;
+    trip = { id: threadId, title: turn.user.slice(0, 60), turns: [] };
+  }
+
+  trip.turns.push(turn);
+  trip.updated = Date.now();
+  trips.unshift(trip);
+
+  storeTrips(trips.slice(0, MAX_TRIPS));
+  localStorage.setItem(OPEN_TRIP_KEY, threadId);
+}
+
+
+// Empties the chat, ready for a new trip
+function clearChat() {
+  threadId = null;
+  lastPlan = null;
+  messages.replaceChildren();
+  welcome.hidden = false;
+  messageBox.placeholder = "Where do you want to go?";
+}
+
+
+// Shows a saved trip again, turn by turn, the same way it looked the first time
+function showTrip(trip) {
+  clearChat();
+  threadId = trip.id;
+  welcome.hidden = true;
+  messageBox.placeholder = "Ask or change anything";
+
+  for (const turn of trip.turns) {
+    addUserMessage(turn.user);
+
+    const message = addMessage("bot");
+    const steps = makeSteps("");
+    message.append(steps.box);
+    turn.steps.forEach((label, index) => {
+      steps.start(index, label);
+      steps.finish(index);
+    });
+    steps.stop(turn.seconds);
+
+    addAnswer(turn.plan, message);
+  }
+
+  localStorage.setItem(OPEN_TRIP_KEY, trip.id);
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+
+function deleteTrip(id) {
+  storeTrips(loadTrips().filter((trip) => trip.id !== id));
+  if (id === threadId) startNewTrip();
+  showTripList();
+}
+
+
+// Fills the "My trips" panel, newest first
+function showTripList() {
+  const trips = loadTrips();
+  noTrips.hidden = trips.length > 0;
+  tripList.replaceChildren();
+
+  for (const trip of trips) {
+    const item = document.createElement("li");
+    if (trip.id === threadId) item.className = "open";
+
+    const open = document.createElement("button");
+    open.className = "trip-open";
+    open.type = "button";
+
+    const title = document.createElement("span");
+    title.className = "trip-title";
+    title.textContent = trip.title;
+
+    const date = document.createElement("span");
+    date.className = "trip-date";
+    date.textContent = new Date(trip.updated).toLocaleDateString("en", {
+      day: "numeric", month: "short",
+    });
+
+    open.append(title, date);
+    open.addEventListener("click", () => {
+      tripsPanel.hidePopover();
+      showTrip(trip);
+    });
+
+    const remove = document.createElement("button");
+    remove.className = "trip-delete";
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", `Delete ${trip.title}`);
+    remove.addEventListener("click", () => {
+      if (confirm(`Delete "${trip.title}" from this browser?`)) deleteTrip(trip.id);
+    });
+
+    item.append(open, remove);
+    tripList.append(item);
+  }
+}
+
+
+// The list is filled each time the panel opens, so it is always up to date
+tripsPanel.addEventListener("beforetoggle", (event) => {
+  if (event.newState === "open") showTripList();
+});
+
+
+// ---------- Location, kept in this browser ----------
+
+const CITY_KEY = "home-city";
+const USE_LOCATION_KEY = "use-location";
+const LOCATION_TEXT = "Sent with each message, rounded to about 100 m.";
+
+
+// Asks the browser where the user is. Gives null if the user says no, or it fails.
+function getLocation() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      resolve(null);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => resolve({ lat: position.coords.latitude, lon: position.coords.longitude }),
+      () => resolve(null),
+      // A spot from the last 5 minutes is fine, and much faster
+      { timeout: 10000, maximumAge: 300000 }
+    );
+  });
+}
+
+
+homeCity.value = localStorage.getItem(CITY_KEY) || "";
+useLocation.checked = localStorage.getItem(USE_LOCATION_KEY) === "yes";
+
+homeCity.addEventListener("change", () => {
+  localStorage.setItem(CITY_KEY, homeCity.value.trim());
+});
+
+useLocation.addEventListener("change", async () => {
+  locationNote.textContent = LOCATION_TEXT;
+
+  // Ask for permission now, not in the middle of sending a message
+  if (useLocation.checked && !(await getLocation())) {
+    useLocation.checked = false;
+    locationNote.textContent = "Location is blocked. Allow it in your browser's site settings, then try again.";
+  }
+  localStorage.setItem(USE_LOCATION_KEY, useLocation.checked ? "yes" : "no");
+});
 
 
 // ---------- Buttons and keys ----------
@@ -377,11 +653,15 @@ document.querySelectorAll(".example").forEach((button) => {
 });
 
 
-newTripButton.addEventListener("click", () => {
-  threadId = null;
-  lastPlan = null;
-  messages.replaceChildren();
-  welcome.hidden = false;
-  messageBox.placeholder = "Where do you want to go?";
+function startNewTrip() {
+  clearChat();
+  localStorage.removeItem(OPEN_TRIP_KEY);
   messageBox.focus();
-});
+}
+
+newTripButton.addEventListener("click", startNewTrip);
+
+
+// After a refresh, show the trip that was open
+const openTrip = loadTrips().find((trip) => trip.id === localStorage.getItem(OPEN_TRIP_KEY));
+if (openTrip) showTrip(openTrip);

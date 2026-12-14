@@ -8,26 +8,49 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap">
   <!-- "?v=": raise the number after editing CSS or JS, so browsers load the new file -->
-  <link rel="stylesheet" href="../static/style.css?v=3">
+  <link rel="stylesheet" href="../static/style.css?v=8">
 </head>
 <body>
 
   <header class="topbar">
     <span class="brand">Trip Planner</span>
-    <button id="new-trip" class="new-trip" type="button">New trip</button>
+    <div class="topbar-buttons">
+      <button id="location-button" class="top-button" type="button" popovertarget="location">Location</button>
+      <button id="my-trips" class="top-button" type="button" popovertarget="trips">My trips</button>
+      <button id="new-trip" class="top-button" type="button">New trip</button>
+    </div>
   </header>
+
+  <!-- Saved trips. "popover" shows it above the page. Escape or a click outside closes it. -->
+  <div id="trips" class="trips" popover>
+    <h2>My trips</h2>
+    <p class="trips-note">Saved in this browser only.</p>
+    <p id="no-trips" class="trips-note">No saved trips yet.</p>
+    <ul id="trip-list" class="trip-list"></ul>
+  </div>
+
+  <!-- Where the user lives and where they are now, so the agents know the starting place -->
+  <div id="location" class="trips" popover>
+    <h2>Your location</h2>
+    <label class="field" for="home-city">Your home city</label>
+    <input id="home-city" class="field-input" type="text" maxlength="60" placeholder="For example Bharatpur">
+    <label class="check">
+      <input id="use-location" type="checkbox"> Use my current location
+    </label>
+    <p id="location-note" class="trips-note">Sent with each message, rounded to about 100 m.</p>
+  </div>
 
   <main class="chat">
 
     <!-- Shown until the first message -->
     <section id="welcome" class="welcome">
       <h1>Your personal travel agent</h1>
-      <p>Tell me about your trip. I'll check flights, hotels, weather and your budget, then plan each day. Keep chatting to change anything.</p>
+      <p>Tell me about your trip in Nepal. I'll check hotels, weather and your budget, then plan each day. Keep chatting to change anything.</p>
 
       <div class="examples">
-        <button class="example" type="button">Plan a 7 days trip from Nepal to Thailand under 2 lakhs</button>
+        <button class="example" type="button">Plan a 4 day trip to Pokhara under 30000 rupees</button>
         <button class="example" type="button">Best hotels in Pokhara near the lake</button>
-        <button class="example" type="button">What food should I try in Bangkok?</button>
+        <button class="example" type="button">What food should I try in Kathmandu?</button>
       </div>
     </section>
 
@@ -51,6 +74,6 @@
   <!-- marked: markdown to HTML. DOMPurify: keeps that HTML safe -->
   <script src="https://cdn.jsdelivr.net/npm/marked@15/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
-  <script src="../static/script.js?v=3"></script>
+  <script src="../static/script.js?v=8"></script>
 </body>
 </html>
