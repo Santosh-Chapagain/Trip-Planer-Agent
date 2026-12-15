@@ -144,7 +144,7 @@ function photoFor(destination) {
   return match ? match.key : "hero";
 }
 
-const MODE_ICONS = { bus: "icon-bus", jeep: "icon-car", flight: "icon-route", ride: "icon-car", buspark: "icon-pin" };
+const MODE_ICONS = { bus: "icon-bus", jeep: "icon-car", flight: "icon-route", ride: "icon-car", buspark: "icon-pin", agency: "icon-phone" };
 const TRAVEL_NAMES = { road: "By bus or jeep", flight: "By flight" };
 
 // ========================= Views =========================
@@ -630,7 +630,7 @@ function makeOption(card) {
   if (card.phone) {
     const call = element("a", "ghost-button");
     call.href = `tel:${card.phone.replace(/[^\d+]/g, "")}`;  // only digits and +
-    call.append(icon("icon-phone"), document.createTextNode("Call"));
+    call.append(icon("icon-phone"), document.createTextNode(`Call ${card.phone}`));
     links.append(call);
   }
   if (card.map) links.append(linkButton("Map", card.map, "icon-pin") || "");
@@ -675,7 +675,7 @@ function renderRoute(trip) {
 function legEmptyText(leg) {
   return leg.local
     ? "Local bus or taxi. No booking needed."
-    : "No bookings found online. Ask at the bus park or ticket counter.";
+    : "No bookings found online. Call a travel agency in the Route tab to ask about a seat.";
 }
 
 // "Dharan, Sunsari" and "dharan" are the same town
@@ -957,7 +957,7 @@ function renderMap(trip) {
   for (const card of trip.cards || []) {
     if (Boolean(card.on_the_go) !== onTheGo) continue;
     if (typeof card.lat !== "number" || typeof card.lon !== "number") continue;
-    const label = { hotel: "H", place: "★", buspark: "B", ride: "R" }[card.kind] || "•";
+    const label = { hotel: "H", place: "★", buspark: "B", ride: "R", agency: "T" }[card.kind] || "•";
     pin(card.lat, card.lon, card.kind, label, card.title);
   }
 

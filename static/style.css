@@ -1004,6 +1004,7 @@ a { color: var(--night-soft); }
 .map-pin.buspark { background: var(--marigold-deep); }
 .map-pin.you { background: #2f6fd6; }
 .map-pin.ride { background: var(--night-soft); }
+.map-pin.agency { background: var(--marigold-deep); }
 
 /* Phone bottom bar: "On the go" stays on one line */
 .bottom-nav span { white-space: nowrap; letter-spacing: -0.01em; }

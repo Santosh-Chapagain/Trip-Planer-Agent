@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
+from functools import lru_cache
 from math import radians, sin, cos, asin, sqrt
 from urllib.parse import quote
 import os
+import re
 import time
 
 import requests
@@ -24,7 +26,18 @@ PLACE_KINDS = {
     "hotel": ["hotel", "guest house"],
     "restaurant": ["restaurant"],
     "bus": ["bus station", "bus park", "ticket"],
+    "agency": ["travel agency"],
 }
+
+# Words that say what a place is, but not which one. A place called only "Home Stay" or
+# "Travel & Tours Pvt.Ltd" can't be found again by its name, so it is skipped.
+COMMON_WORDS = {"hotel", "lodge", "resort", "guest", "house", "guesthouse", "home", "stay", "homestay",
+                "restaurant", "bus", "station", "stop", "park", "buspark", "ticket", "counter",
+                "travel", "travels", "tour", "tours", "agency", "and", "the", "pvt", "ltd"}
+
+# A name with one of these extra words is another place: "Phewa Lake" is not "Phewa Lake Hotel"
+BUSINESS_WORDS = {"hotel", "lodge", "resort", "guest", "guesthouse", "homestay", "restaurant", "cafe",
+                  "road", "marg", "marga", "school", "bank", "shop", "store"}
 
 RIDE_APPS = {
     "Pathao": "https://pathao.com/np/",
@@ -36,9 +49,17 @@ RIDE_APPS = {
 # Helpers
 # =========================
 
-def ask_nominatim(path, params):
-    # Nominatim allows at most 1 request per second
-    time.sleep(1)
+last_request = 0.0  # when the last map request was sent
+
+
+# Remembers the last 1000 answers, so the same place is asked only once.
+# A failed request is not remembered.
+@lru_cache(maxsize=1000)
+def ask_nominatim(path, **params):
+    global last_request
+    # Nominatim allows at most 1 request per second: wait only for what is left of that second
+    time.sleep(max(0, last_request + 1 - time.monotonic()))
+    last_request = time.monotonic()
     # English names, because many places in Nepal are also named in Devanagari
     params = {**params, "format": "jsonv2", "accept-language": "en"}
     response = requests.get(f"{NOMINATIM}/{path}", params=params, headers=HEADERS, timeout=15)
@@ -53,8 +74,26 @@ def distance_km(lat1, lon1, lat2, lon2):
     return round(6371 * 2 * asin(sqrt(a)), 1)
 
 
-def map_link(lat, lon):
-    return f"https://www.google.com/maps/search/?api=1&query={lat},{lon}"
+def words(name):
+    return re.findall(r"\w+", name.lower())
+
+
+# False for a name with only common words and numbers, such as "Home Stay #16"
+def has_own_name(name):
+    return any(word not in COMMON_WORDS and not word.isdigit() for word in words(name))
+
+
+# True if the map's answer is really the place we asked for. The map always gives its best guess:
+# for "Annapurna View Homestay" it once gave a campground 20 km away.
+def is_same_place(asked, result):
+    if result.get("category") == "highway":
+        return False
+    asked, found = words(asked.split(",")[0]), words(result["name"])
+    if "".join(asked) == "".join(found):  # "Pokhara Buspark" and "Pokhara Bus Park"
+        return bool(found)
+    extra = set(found) - set(asked)
+    missing = set(asked) - set(found)
+    return bool(found) and not extra & BUSINESS_WORDS and missing <= {"village", "town", "bazaar"}
 
 
 def box_around(lat, lon, radius_km):
@@ -71,7 +110,7 @@ def box_around(lat, lon, radius_km):
 def find_place(name: str):
     """Find a place in Nepal by name. Returns its coordinates."""
     try:
-        results = ask_nominatim("search", {"q": name, "countrycodes": "np", "limit": 1})
+        results = ask_nominatim("search", q=name, countrycodes="np", limit=1)
     except requests.RequestException:
         return {"error": "Map search is not working right now"}
 
@@ -92,7 +131,7 @@ def find_place(name: str):
 def place_name(lat: float, lon: float):
     """Turn coordinates into a place name, such as Thamel, Kathmandu."""
     try:
-        place = ask_nominatim("reverse", {"lat": lat, "lon": lon, "zoom": 16})
+        place = ask_nominatim("reverse", lat=lat, lon=lon, zoom=16)
     except requests.RequestException:
         return {"error": "Map search is not working right now"}
 
@@ -112,7 +151,7 @@ def place_name(lat: float, lon: float):
 
 @mcp.tool()
 def nearby(lat: float, lon: float, kind: str, radius_km: float = 2):
-    """Find hotels, restaurants or bus parks near a point. kind: hotel, restaurant or bus."""
+    """Find places near a point. kind: hotel, restaurant, bus or agency (travel agencies)."""
     if kind not in PLACE_KINDS:
         return {"error": f"kind must be one of {list(PLACE_KINDS)}"}
 
@@ -121,27 +160,25 @@ def nearby(lat: float, lon: float, kind: str, radius_km: float = 2):
 
     for word in PLACE_KINDS[kind]:
         try:
-            results = ask_nominatim("search", {
-                "q": word, "viewbox": box_around(lat, lon, radius_km), "bounded": 1,
-                "limit": 40, "extratags": 1,
-            })
+            results = ask_nominatim("search", q=word, viewbox=box_around(lat, lon, radius_km),
+                                    bounded=1, limit=40, extratags=1)
         except requests.RequestException:
             return {"error": "Map search is not working right now"}
 
         for result in results:
             name = result["name"]
-            # Skip places with no real name, such as one just called "Hotel"
-            if not name or name.lower() in PLACE_KINDS[kind] or name in places:
+            if not has_own_name(name) or name in places:
                 continue
-            # Skip areas and crossroads named after a place, such as "Paras Bus Park Chowk"
-            if result.get("category") == "place":
+            # Skip areas, crossroads and roads named after a place, such as "Paras Bus Park Chowk"
+            if result.get("category") in ("place", "highway"):
                 continue
             extra = result.get("extratags") or {}
             place_lat, place_lon = float(result["lat"]), float(result["lon"])
             places[name] = {
                 "name": name,
                 "distance_km": distance_km(lat, lon, place_lat, place_lon),
-                "map": map_link(place_lat, place_lon),
+                "lat": place_lat,
+                "lon": place_lon,
                 "website": extra.get("website") or extra.get("contact:website"),
                 "phone": extra.get("phone") or extra.get("contact:phone"),
             }
@@ -152,31 +189,27 @@ def nearby(lat: float, lon: float, kind: str, radius_km: float = 2):
 
 
 @mcp.tool()
-def locate_places(names: list[str], lat: float, lon: float):
-    """Add a map link and the distance from a point to each place name, such as places to visit found by search."""
+def locate_places(names: list[str], lat: float, lon: float, radius_km: float = 20):
+    """Find each place by name around a point, such as places to visit found by search.
+    Gives its position, distance and name on the map, or empty values if the map does not have it."""
     located = []
 
     for name in names[:8]:
         try:
-            # Prefer places around the point, so "Peace Pagoda" finds the one in Pokhara
-            results = ask_nominatim("search", {
-                "q": name, "countrycodes": "np", "limit": 1,
-                "viewbox": box_around(lat, lon, 30),
-            })
+            # Only places around the point, so "Peace Pagoda" finds the one in Pokhara
+            results = ask_nominatim("search", q=name, countrycodes="np", limit=5,
+                                    viewbox=box_around(lat, lon, radius_km), bounded=1)
         except requests.RequestException:
             results = []
 
-        if results:
-            place_lat, place_lon = float(results[0]["lat"]), float(results[0]["lon"])
-            located.append({
-                "name": name,
-                "distance_km": distance_km(lat, lon, place_lat, place_lon),
-                "map": map_link(place_lat, place_lon),
-            })
+        match = next((result for result in results if is_same_place(name, result)), None)
+        if match:
+            place_lat, place_lon = float(match["lat"]), float(match["lon"])
+            located.append({"name": name, "map_name": match["name"], "lat": place_lat, "lon": place_lon,
+                            "distance_km": distance_km(lat, lon, place_lat, place_lon)})
         else:
-            # Not on the map: still keep it, with a map search instead of a pin
-            located.append({"name": name, "distance_km": None,
-                            "map": f"https://www.google.com/maps/search/?api=1&query={quote(name + ', Nepal')}"})
+            # Not on the map: no position is better than a wrong one
+            located.append({"name": name, "map_name": "", "lat": None, "lon": None, "distance_km": None})
 
     return {"places": located}
 
