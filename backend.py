@@ -10,7 +10,7 @@ from langchain_core.messages import (
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import StateGraph, START, END
 from psycopg.rows import dict_row
-import psycopg
+from psycopg_pool import ConnectionPool
 import uuid
 import json
 import logging
@@ -557,8 +557,13 @@ Now near: {state['user_place'].get('name') or 'not shared'}
         if not question and "transport_agent" in agents:
             # One question at a time, each with buttons to answer it
             if not update["origin"]:
-                question = START_QUESTION
-                update["needs_location"] = True
+                if here.get("lat") is not None:
+                    # Already shared, but the map gave no town. Asking to share it again
+                    # would bring the same question back, so ask for the town.
+                    question = START_TOWN_QUESTION
+                else:
+                    question = START_QUESTION
+                    update["needs_location"] = True
             elif not update["travel_by"]:
                 question = TRAVEL_QUESTION
                 update["choices"] = TRAVEL_CHOICES
@@ -607,6 +612,7 @@ ONE_AGENT = {"transport": "transport_agent", "hotels": "hotel_agent",
              "places": "places_agent", "weather": "weather_agent", "ride": "ride_agent"}
 
 START_QUESTION = "Where will you start your journey from? Type a town, or share your location with the button below."
+START_TOWN_QUESTION = "I have your location, but I couldn't find the name of the town. Which town will you start from?"
 TRAVEL_QUESTION = "How do you want to travel?"
 TRAVEL_CHOICES = ["By bus", "By flight"]
 TRAVEL_ANSWERS = {"by bus": "road", "by flight": "flight"}  # what each choice means, for travel_by
@@ -653,6 +659,8 @@ def find_on_map(name: str):
             place = nepal_tool("find_place", name=query)
         except Exception:
             return {"name": name}
+        if place.get("map_down"):
+            return {"name": name}  # not "no such place": the trip goes on without the map
         if "error" not in place:
             # The map knows the district better than a small model:
             # "Tilicho, Solukhumbu" becomes "Tilicho, Manang"
@@ -1817,13 +1825,27 @@ graph.add_edge("final_agent", END)
 # =========================
 DATABASE_URL = get_database_url()
 
-_conn = psycopg.connect(
+# The database can close a connection, for example when nobody used it for a while.
+# So a connection that rested for a minute is checked before it is used again.
+# Not before every use: one message uses it about 12 times, and each check takes time.
+def check_rested_connection(connection):
+    now = time.monotonic()
+    if now - getattr(connection, "last_used", 0) > 60:
+        ConnectionPool.check_connection(connection)  # an error here makes the pool open a new one
+    connection.last_used = now
+
+
+# A few database connections, shared by all chats
+database = ConnectionPool(
     DATABASE_URL,
-    autocommit=True,
-    row_factory=dict_row
+    min_size=1,
+    max_size=5,
+    check=check_rested_connection,
+    kwargs={"autocommit": True, "row_factory": dict_row},
+    open=True,
 )
 
-checkpointer = PostgresSaver(_conn)
+checkpointer = PostgresSaver(database)
 checkpointer.setup()
 
 travel_graph = graph.compile(checkpointer=checkpointer)
@@ -2064,14 +2086,16 @@ def find_user_place(lat: float, lon: float, saved_place: dict):
     # About 100 m. Enough for "near me", without keeping the exact spot.
     lat, lon = round(lat, 3), round(lon, 3)
 
-    # Same spot as the last message: no need to ask the map again
-    if saved_place.get("lat") == lat and saved_place.get("lon") == lon:
+    # Same spot as the last message: no need to ask the map again, unless it gave no name
+    if saved_place.get("name") and saved_place.get("lat") == lat and saved_place.get("lon") == lon:
         return saved_place
 
     try:
         place = nepal_tool("place_name", lat=lat, lon=lon)
     except Exception:
         place = {}  # the map is down: keep the point, just without a name
+    if not place.get("name"):
+        logger.warning("No town name for the shared location: %s", place.get("error", "the map server failed"))
 
     return {"name": place.get("name", ""), "lat": lat, "lon": lon}
 

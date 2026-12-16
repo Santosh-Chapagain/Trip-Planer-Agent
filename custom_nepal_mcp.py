@@ -4,6 +4,7 @@ from math import radians, sin, cos, asin, sqrt
 from urllib.parse import quote
 import os
 import re
+import sys
 import time
 
 import requests
@@ -20,6 +21,21 @@ OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY")
 HEADERS = {"User-Agent": "NepalTravelAssistant/1.0"}
 
 NOMINATIM = "https://nominatim.openstreetmap.org"
+
+# A second map service, with the same OpenStreetMap places but no phone numbers. It names the
+# user's location, and helps when Nominatim fails: Nominatim can refuse a server that shares
+# its address with many other apps, as on free hosting.
+PHOTON = "https://photon.komoot.io"
+NEPAL_BOX = "80.0,26.3,88.3,30.5"  # west, south, east, north
+
+# How Photon names the kinds of places that "nearby" looks for
+PHOTON_KINDS = {
+    "hotel": "tourism:hotel",
+    "guest house": "tourism:guest_house",
+    "restaurant": "amenity:restaurant",
+    "bus station": "amenity:bus_station",
+    "travel agency": "shop:travel_agency",
+}
 
 # Search words for each kind of place
 PLACE_KINDS = {
@@ -50,11 +66,28 @@ RIDE_APPS = {
 # =========================
 
 last_request = 0.0  # when the last map request was sent
+use_photon_until = 0.0  # after Nominatim fails, Photon is used until this time
 
 
+# For every map task except the user's location: asks Nominatim, which also knows phone
+# numbers, and Photon only if Nominatim does not answer.
 # Remembers the last 1000 answers, so the same place is asked only once.
 # A failed request is not remembered.
 @lru_cache(maxsize=1000)
+def ask_map(path, **params):
+    global use_photon_until
+    if time.monotonic() >= use_photon_until:
+        try:
+            return ask_nominatim(path, **params)
+        except requests.RequestException as error:
+            # Shown in the server log, without the address, which has the user's location.
+            # Try Nominatim again in a minute, not on every call.
+            reason = type(error).__name__ if error.response is None else f"HTTP {error.response.status_code}"
+            print(f"Nominatim failed ({reason}), using Photon", file=sys.stderr, flush=True)
+            use_photon_until = time.monotonic() + 60
+    return ask_photon(path, **params)
+
+
 def ask_nominatim(path, **params):
     global last_request
     # Nominatim allows at most 1 request per second: wait only for what is left of that second
@@ -65,6 +98,53 @@ def ask_nominatim(path, **params):
     response = requests.get(f"{NOMINATIM}/{path}", params=params, headers=HEADERS, timeout=15)
     response.raise_for_status()
     return response.json()
+
+
+# Asks Photon the same question, and gives the answer in the same form as Nominatim.
+# Photon has no phone numbers or websites of places.
+def ask_photon(path, **params):
+    if path == "reverse":
+        query = {"lat": params["lat"], "lon": params["lon"], "radius": 5, "limit": 1}
+    else:
+        query = {"q": params["q"], "bbox": NEPAL_BOX, "limit": 40}
+        if "viewbox" in params:
+            west, north, east, south = map(float, params["viewbox"].split(","))
+            query["bbox"] = f"{west},{south},{east},{north}"
+            if params["q"] in PHOTON_KINDS:
+                # "hotel" means every hotel in the box, not only those with "hotel" in the name
+                path = "reverse"
+                query = {"lat": (north + south) / 2, "lon": (east + west) / 2, "limit": 40,
+                         "radius": (north - south) / 2 * 111, "osm_tag": PHOTON_KINDS[params["q"]]}
+
+    response = requests.get(f"{PHOTON}/{'api' if path == 'search' else path}",
+                            params={**query, "lang": "en"}, headers=HEADERS, timeout=15)
+    response.raise_for_status()
+
+    places = []
+    for feature in response.json()["features"]:
+        place = feature["properties"]
+        if place.get("countrycode") != "NP" and "q" in params:
+            continue  # the box around Nepal also has parts of India and China
+        name = place.get("name", "")
+        # A village is its own town: the map gives no city for it
+        area = place.get("district") or ""
+        city = place.get("city") or (name if place.get("osm_key") == "place" else place.get("county", ""))
+        full_name = [name, place.get("district"), place.get("city"), place.get("county"),
+                     place.get("state"), place.get("country")]
+        places.append({
+            "name": name,
+            "display_name": ", ".join(dict.fromkeys(part for part in full_name if part)),
+            "lat": feature["geometry"]["coordinates"][1],
+            "lon": feature["geometry"]["coordinates"][0],
+            "category": place.get("osm_key"),
+            # "Bharatpur-10" is only a ward number, not an area people know
+            "address": {"suburb": "" if area[-1:].isdigit() else area, "city": city,
+                        "country_code": place.get("countrycode", "").lower()},
+        })
+
+    if "q" not in params:  # the name of one point
+        return places[0] if places else {"error": "Not on the map"}
+    return places[:params["limit"]]
 
 
 def distance_km(lat1, lon1, lat2, lon2):
@@ -110,9 +190,9 @@ def box_around(lat, lon, radius_km):
 def find_place(name: str):
     """Find a place in Nepal by name. Returns its coordinates."""
     try:
-        results = ask_nominatim("search", q=name, countrycodes="np", limit=1)
+        results = ask_map("search", q=name, countrycodes="np", limit=1)
     except requests.RequestException:
-        return {"error": "Map search is not working right now"}
+        return {"error": "Map search is not working right now", "map_down": True}
 
     if not results:
         return {"error": f"No place called {name} found in Nepal"}
@@ -130,10 +210,14 @@ def find_place(name: str):
 @mcp.tool()
 def place_name(lat: float, lon: float):
     """Turn coordinates into a place name, such as Thamel, Kathmandu."""
+    # Photon first, because Nominatim may refuse the hosted app. Nominatim if Photon fails.
     try:
-        place = ask_nominatim("reverse", lat=lat, lon=lon, zoom=16)
+        place = ask_photon("reverse", lat=lat, lon=lon)
     except requests.RequestException:
-        return {"error": "Map search is not working right now"}
+        try:
+            place = ask_nominatim("reverse", lat=lat, lon=lon, zoom=16)
+        except requests.RequestException:
+            return {"error": "Map search is not working right now"}
 
     if "error" in place:
         return {"error": "This location is not on the map"}
@@ -160,8 +244,8 @@ def nearby(lat: float, lon: float, kind: str, radius_km: float = 2):
 
     for word in PLACE_KINDS[kind]:
         try:
-            results = ask_nominatim("search", q=word, viewbox=box_around(lat, lon, radius_km),
-                                    bounded=1, limit=40, extratags=1)
+            results = ask_map("search", q=word, viewbox=box_around(lat, lon, radius_km),
+                              bounded=1, limit=40, extratags=1)
         except requests.RequestException:
             return {"error": "Map search is not working right now"}
 
@@ -197,8 +281,8 @@ def locate_places(names: list[str], lat: float, lon: float, radius_km: float = 2
     for name in names[:8]:
         try:
             # Only places around the point, so "Peace Pagoda" finds the one in Pokhara
-            results = ask_nominatim("search", q=name, countrycodes="np", limit=5,
-                                    viewbox=box_around(lat, lon, radius_km), bounded=1)
+            results = ask_map("search", q=name, countrycodes="np", limit=5,
+                              viewbox=box_around(lat, lon, radius_km), bounded=1)
         except requests.RequestException:
             results = []
 
